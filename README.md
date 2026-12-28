@@ -16,11 +16,11 @@ Open **Settings → Plugins → Add from GitHub** and paste https://github.com/m
 
 ## First price check
 
-1. Download **Poe2Market-v1.5.5.zip** from the release assets and extract it into `GameHelper/Plugins`.
+1. Download **Poe2Market-v1.5.6.zip** from the release assets and extract it into `GameHelper/Plugins`.
 2. Select **Reload all plugins**, enable **Poe2Market** and check your league. LootValue can fill in the league and provide currency conversions.
 3. Hover equipment with an **English tooltip** and press **Ctrl+C**. Click or press **Esc** to dismiss the result.
 
-> To try a sample first, open Poe2Market and click **Test price**. This searches for a Ruby Ring with Life and Strength.
+> To try a sample first, open Poe2Market and click **Try example item**. This searches for a Ruby Ring with Life and Strength.
 
 ## What is my item worth?
 
@@ -31,7 +31,7 @@ Open **Settings → Plugins → Add from GitHub** and paste https://github.com/m
 | **Nearby rolls** | A separate Unique comparison using 90% of eligible numerical thresholds. |
 | **All mods present, one roll relaxed** | Each selected mod must appear. One eligible roll may fall below the nearby threshold. |
 
-For the belt above, **29% Stun Threshold** is an implicit. Open **Trade filters** to check that Life, Strength and Dexterity are also selected. Use **Check selected mods** and **Copy Trade search link** to inspect the listings. Unique comparisons preserve corruption status and selected charm capacity.
+For the belt above, **29% Stun Threshold** is an implicit. Open **Trade filters** to check that Life, Strength and Dexterity are also selected. Use **Apply filters and check price** and **Copy Trade link** to inspect the listings. Unique comparisons preserve corruption status and selected charm capacity.
 
 ## Adjust the search
 
@@ -42,7 +42,7 @@ For the belt above, **29% Stun Threshold** is an implicit. Open **Trade filters*
 <details>
 <summary>Troubleshooting and data use</summary>
 
-If the overlay stays hidden, check **Quick price overlay** and try **Read item + price** after copying equipment. For empty results, verify the league and base type, then inspect the selected mods. If Trade limits requests, wait for the displayed interval.
+If the overlay stays hidden, check **Quick price overlay** and try **Price clipboard item** after copying equipment. For empty results, verify the league and base type, then inspect the selected mods. If Trade limits requests, wait for the displayed interval.
 
 Searches send league, item type, rarity, Unique name when applicable and selected filters to PoE2 Trade. Local `status.json` includes search details. Share the release ZIP to keep personal settings and diagnostics private.
 

@@ -162,9 +162,9 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
     {
         var size=ImGui.GetIO().DisplaySize;
         if(size.X<48 || size.Y<48)return;
-        float width=Math.Min(340,size.X-16);
+        float width=Math.Min(376,size.X-16);
         float x=anchor.X+20+width<=size.X-8?anchor.X+20:anchor.X-width-20;
-        bool above=anchor.Y+315>size.Y && anchor.Y>size.Y/2;
+        bool above=anchor.Y+390>size.Y && anchor.Y>size.Y/2;
         float y=Math.Clamp(anchor.Y+(above?-14:14),8,size.Y-8);
         ImGui.SetNextWindowPos(new Vector2(Math.Clamp(x,8,size.X-width-8),y),ImGuiCond.Always,
             new Vector2(0,above?1:0));
@@ -175,11 +175,12 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
         try
         {
             if(!draw)return;
-            ColoredWrap(Mint,TradeStatusName);
-            ImGui.Separator();
+            MarketHeader();
             DrawItemHeading();
             ImGui.Spacing();
             DrawPriceSummary();
+            ImGui.Separator();
+            ColoredWrap(Muted,"Click or Esc to dismiss");
         }
         finally
         {
@@ -195,23 +196,28 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
     {
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding,new Vector2(15,13));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding,9);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize,1);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize,0);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding,5);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding,new Vector2(9,5));
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing,new Vector2(8,7));
-        ImGui.PushStyleColor(ImGuiCol.WindowBg,new Vector4(.064f,.084f,.11f,.98f));
+        ImGui.PushStyleColor(ImGuiCol.WindowBg,new Vector4(.052f,.072f,.096f,.99f));
         ImGui.PushStyleColor(ImGuiCol.Border,new Vector4(.25f,.34f,.39f,1));
         ImGui.PushStyleColor(ImGuiCol.Separator,new Vector4(.20f,.27f,.32f,1));
         ImGui.PushStyleColor(ImGuiCol.FrameBg,new Vector4(.12f,.17f,.21f,1));
         ImGui.PushStyleColor(ImGuiCol.Button,new Vector4(.12f,.27f,.27f,1));
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered,new Vector4(.17f,.38f,.36f,1));
         ImGui.PushStyleColor(ImGuiCol.ButtonActive,new Vector4(.22f,.45f,.41f,1));
+        ImGui.PushStyleColor(ImGuiCol.Header,new Vector4(.105f,.15f,.19f,1));
+        ImGui.PushStyleColor(ImGuiCol.HeaderHovered,new Vector4(.15f,.24f,.29f,1));
+        ImGui.PushStyleColor(ImGuiCol.HeaderActive,new Vector4(.16f,.29f,.32f,1));
+        ImGui.PushStyleColor(ImGuiCol.Text,new Vector4(.92f,.95f,.97f,1));
+        ImGui.PushStyleColor(ImGuiCol.FrameBgHovered,new Vector4(.18f,.26f,.31f,1));
         ImGui.PushStyleColor(ImGuiCol.CheckMark,Mint);
         ImGui.PushStyleColor(ImGuiCol.TitleBgActive,new Vector4(.096f,.15f,.18f,1));
     }
     private static void PopMarketStyle()
     {
-        ImGui.PopStyleColor(9);
+        ImGui.PopStyleColor(14);
         ImGui.PopStyleVar(6);
     }
     private static void ColoredWrap(Vector4 color,string value)
@@ -237,32 +243,66 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
         ColoredWrap(color,item.Name);
         ColoredWrap(Muted,label);
     }
+    private static void Pair(string label,string value,Vector4 color)
+    {
+        float start=ImGui.GetCursorPosX();
+        float width=ImGui.GetContentRegionAvail().X;
+        float right=ImGui.CalcTextSize(value).X;
+        ColoredWrap(Muted,label);
+        if(width>ImGui.CalcTextSize(label).X+right+14)ImGui.SameLine(start+width-right);
+        ColoredWrap(color,value);
+    }
+    private void MarketHeader()
+    {
+        Pair(league,TradeStatusName,Mint);
+        ImGui.Separator();
+    }
+    private static void PriceBand(string label,string value,Vector4 accent)
+    {
+        var pos=ImGui.GetCursorScreenPos();
+        float width=ImGui.GetContentRegionAvail().X;
+        float line=ImGui.GetTextLineHeight();
+        float scale=ImGui.CalcTextSize(value).X*1.46f<=width-28?1.46f:1f;
+        float height=line*2.46f+25;
+        if(width<Math.Max(ImGui.CalcTextSize(label).X,ImGui.CalcTextSize(value).X)+28)
+        {
+            ColoredWrap(Muted,label);
+            ColoredWrap(accent,value);
+            return;
+        }
+        var draw=ImGui.GetWindowDrawList();
+        draw.AddRectFilled(pos,pos+new Vector2(width,height),ImGui.GetColorU32(new Vector4(.095f,.135f,.167f,1)),7);
+        draw.AddRectFilled(pos+new Vector2(0,9),pos+new Vector2(3,height-9),ImGui.GetColorU32(accent),2);
+        draw.AddText(pos+new Vector2(14,9),ImGui.GetColorU32(Muted),label);
+        draw.AddText(ImGui.GetFont(),line*scale,pos+new Vector2(13,line+14),ImGui.GetColorU32(accent),value);
+        ImGui.Dummy(new Vector2(width,height));
+    }
     private void DrawPriceSummary()
     {
         if(pending!=null)
         {
-            ColoredWrap(Mint,"Checking Trade listings...");
+            PriceBand("Trade search","Checking listings...",Mint);
             return;
         }
         if(result!=null)
         {
-            if(item?.Rarity=="Unique")
-                ColoredWrap(Muted,mods.Any(m=>m.Selected)?"Selected mods":"Base market");
-            string suggestion=result.Suggestion;
-            int split=suggestion.IndexOf("   ",StringComparison.Ordinal);
-            if(split>=0)
+            var parts=result.Suggestion.Split("   ",2);
+            int count=result.ComparableCount;
+            int selected=mods.Count(m=>m.Selected);
+            string scope=selected==0?"Base market":selected==1?"1 mod":$"{selected} mods";
+            string title=parts.Length==1?"Trade search":parts[0]=="Suggested"?"Suggested price":parts[0];
+            PriceBand(title+"   /   "+scope,parts[^1],count>=3?Mint:Gold);
+            var details=result.Detail.Split("   |   ");
+            if(details.Length>=2)
             {
-                ColoredWrap(Muted,suggestion[..split]);
-                suggestion=suggestion[(split+3)..];
+                Pair(details[0],details[1],new Vector4(.9f,.94f,.98f,1));
+                if(details.Length>2)ColoredWrap(Gold,details[2]);
             }
-            ImGui.SetWindowFontScale(1.3f);
-            try { ColoredWrap(result.ComparableCount>=3?Mint:Gold,suggestion); }
-            finally { ImGui.SetWindowFontScale(1); }
-            ColoredWrap(Muted,result.Detail);
+            else ColoredWrap(Muted,result.Detail);
             if(comparison?.Reference is { } reference)
             {
                 ImGui.Separator();
-                ColoredWrap(Muted,comparison.ReferenceLabel!);
+                ColoredWrap(Muted,"Reference only   /   "+comparison.ReferenceLabel);
                 ColoredWrap(Gold,reference.Suggestion.Replace("Suggested   ","Median   "));
                 ColoredWrap(Muted,reference.Detail);
             }
@@ -270,7 +310,7 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
                 ColoredWrap(Muted,referenceWarning);
         }
         else if(warning=="")
-            ColoredWrap(Muted,"Filters changed. Check selected mods again.");
+            ColoredWrap(Muted,"Filters changed. Check the price again.");
         if(warning!="")ColoredWrap(Gold,warning);
     }
     public override void OnEnable(bool isGameOpened)
@@ -315,9 +355,9 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
     {
         if(item==null || pending!=null)return;
         if(string.IsNullOrWhiteSpace(league))
-        {warning="Enter your league, then click Check selected mods.";Report("missing league");return;}
+        {warning="Enter your league, then click Check price.";Report("missing league");return;}
         if(string.IsNullOrWhiteSpace(baseType))
-        {warning="Base not recognized. Enter the base without affixes, then click Check selected mods.";Report("missing base");return;}
+        {warning="Base not recognized. Enter the base without affixes, then click Check price.";Report("missing base");return;}
         if(item.Rarity is "Rare" or "Magic" && !mods.Any(m=>m.Selected))
         {warning="Select at least one comparable mod before pricing.";Report("no selected mods");return;}
         Invalidate();
@@ -360,23 +400,29 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
         if(pending!=null)return;
         if(result!=null)
         {
-            if(ImGui.Button("Copy Trade search link"))
+            if(ImGui.Button("Copy Trade link"))
             {
                 ImGui.SetClipboardText(result.Link);
                 warning="Copied the official search link.";
             }
-            if(comparison?.Reference is { } reference && ImGui.Button("Copy reference search link"))
-                ImGui.SetClipboardText(reference.Link);
+            if(comparison?.Reference is { } reference)
+            {
+                if(ImGui.GetContentRegionAvail().X>ImGui.CalcTextSize("Copy Trade linkCopy reference").X+50)ImGui.SameLine();
+                if(ImGui.Button("Copy reference"))
+                {
+                    ImGui.SetClipboardText(reference.Link);
+                    warning="Copied the reference search link.";
+                }
+            }
             if(result.Examples.Length>0 && ImGui.TreeNode($"Asking prices ({result.Examples.Length})###MarketAsks"))
             {
-                foreach(var line in result.Examples) ImGui.BulletText(line);
+                foreach(var line in result.Examples) ColoredWrap(Muted,line);
                 ImGui.TreePop();
             }
         }
-        if(ImGui.Button("Check selected mods")) Check();
+        if(ImGui.Button("Check price",new Vector2(-1,0))) Check();
         if(result!=null && item?.Rarity!="Unique" && result.ComparableCount<3 && mods.Count(m=>m.Selected)>1)
         {
-            ImGui.SameLine();
             if(ImGui.Button("Drop last mod")) {mods.Last(m=>m.Selected).Selected=false;Invalidate();}
         }
     }
@@ -414,7 +460,15 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
     }
     public override void DrawSettings()
     {
-        ImGui.TextColored(Mint,"Poe2Market v"+VersionLabel);
+        PushMarketStyle();
+        ImGui.PushID("Poe2MarketSettings");
+        try { DrawPreferences(); }
+        finally { ImGui.PopID(); PopMarketStyle(); }
+    }
+    private void DrawPreferences()
+    {
+        Pair("Poe2Market","v"+VersionLabel,Mint);
+        ImGui.Separator();
         bool quick=preferences.QuickOverlay;
         if(ImGui.Checkbox("Quick price overlay",ref quick))
         {
@@ -422,6 +476,7 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
             ResetQuick();
             SaveSettings();
         }
+        if(quick)ColoredWrap(Muted,$"Hover an item and press {HotkeyName}. Click or Esc to dismiss.");
         if(ImGui.TreeNode($"Price hotkey   /   {HotkeyName}###PriceHotkey"))
         {
             int modifiers=preferences.Modifiers;
@@ -441,16 +496,19 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
                 ResetQuick();
                 SaveSettings();
             }
-            ImGui.TextWrapped("Press and release the hotkey while hovering an item. Left-click or Esc hides the price.");
+
             ImGui.TreePop();
         }
         DrawTradeStatus();
         if(settingsSaveFailed)ColoredWrap(Gold,"Could not save Poe2Market settings.");
-        ImGui.Checkbox("Show item price window",ref window);
+        ImGui.Checkbox("Open in separate window",ref window);
+        ImGui.Spacing();
+        ImGui.Separator();
         if(!window) DrawMarket();
     }
     private void DrawTradeStatus()
     {
+        ImGui.SetNextItemWidth(Math.Max(80,ImGui.GetContentRegionAvail().X-ImGui.CalcTextSize("Listing type").X-12));
         if(!ImGui.BeginCombo("Listing type",TradeStatusName))return;
         foreach(var option in Trade.StatusOptions)
         {
@@ -501,19 +559,16 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
     }
     private void DrawMarket()
     {
-        ColoredWrap(Mint,TradeStatusName);
-        ImGui.Separator();
-        if(ImGui.Button("Read item + price"))Import();
-        ImGui.SameLine();
-        if(ImGui.Button("Test price"))Import(true);
+        MarketHeader();
+        if(ImGui.Button("Price clipboard item",new Vector2(-1,0)))Import();
         if(item!=null)
         {
-            ImGui.SameLine();
-            if(ImGui.Button("Clear")){visible=false;Invalidate();item=null;mods.Clear();}
+            if(ImGui.SmallButton("Clear item")){visible=false;Invalidate();item=null;mods.Clear();}
         }
+        else if(ImGui.SmallButton("Try example item"))Import(true);
         if(item==null)
         {
-            ColoredWrap(Muted,$"Hover an item in PoE2 and press {HotkeyName} to check its price.");
+            ColoredWrap(Muted,"Copy equipment in PoE2 with Ctrl+C, then choose Price clipboard item.");
             DrawQueryFields();
             if(warning!="")ColoredWrap(Gold,warning);
             return;
@@ -535,6 +590,7 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
             ImGui.PopID();
             DrawQueryFields();
             DrawModFilters();
+            if(pending==null && ImGui.Button("Apply filters and check price",new Vector2(-1,0)))Check();
         }
         if(ImGui.CollapsingHeader("All copied properties"))
             foreach(var line in item.Mods)ColoredWrap(Muted,line);
@@ -562,16 +618,31 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
         else
             ColoredWrap(Muted,"Min defaults to 85% of the copied roll.");
         ColoredWrap(Muted,"Set Min to 0 to match the mod at any roll.");
-        if(ImGui.Button("Clear filters")){foreach(var mod in mods)mod.Selected=false;Invalidate();}
+        if(ImGui.SmallButton("Select all")){foreach(var mod in mods)mod.Selected=true;Invalidate();}
+        ImGui.SameLine();
+        if(ImGui.SmallButton("Clear filters")){foreach(var mod in mods)mod.Selected=false;Invalidate();}
+        if(!ImGui.BeginTable("##rolls",2,ImGuiTableFlags.RowBg|ImGuiTableFlags.PadOuterX))return;
+        ImGui.TableSetupColumn("Modifier",ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Min",ImGuiTableColumnFlags.WidthFixed,88);
+        ImGui.TableHeadersRow();
         for(int i=0;i<mods.Count;i++)
         {
             var m=mods[i];
             ImGui.PushID(i);
-            if(ImGui.Checkbox("##use",ref m.Selected))Invalidate();ImGui.SameLine();
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            if(ImGui.Checkbox("##use",ref m.Selected))Invalidate();
+            ImGui.SameLine();
             ColoredWrap(m.Selected?new Vector4(.94f,.96f,.98f,1):Muted,m.Label);
-            if(m.Selected){ImGui.SetNextItemWidth(125);if(ImGui.InputDouble("Min",ref m.Minimum,0,0,"%.3f"))Invalidate();
-                if(!double.IsFinite(m.Minimum) || m.Minimum<0)m.Minimum=0;}
+            ImGui.TableNextColumn();
+            if(m.Selected)
+            {
+                ImGui.SetNextItemWidth(-1);
+                if(ImGui.InputDouble("##min",ref m.Minimum,0,0,"%.3f"))Invalidate();
+                if(!double.IsFinite(m.Minimum) || m.Minimum<0)m.Minimum=0;
+            }
             ImGui.PopID();
         }
+        ImGui.EndTable();
     }
 }

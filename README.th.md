@@ -16,11 +16,11 @@
 
 ## เช็กราคาชิ้นแรก
 
-1. ดาวน์โหลด **Poe2Market-v1.5.5.zip** ในหัวข้อ Assets แล้วแตกไฟล์ลง `GameHelper/Plugins`
+1. ดาวน์โหลด **Poe2Market-v1.5.6.zip** ในหัวข้อ Assets แล้วแตกไฟล์ลง `GameHelper/Plugins`
 2. กด **Reload all plugins** เปิด **Poe2Market** แล้วตรวจลีกให้ตรงกับตัวละคร ถ้ามี LootValue ปลั๊กอินจะใช้ข้อมูลลีกและเรตแปลงสกุลเงินจากที่นั่น
 3. ชี้อุปกรณ์ที่แสดงรายละเอียด **ภาษาอังกฤษ** แล้วกด **Ctrl+C** คลิกซ้ายหรือกด **Esc** เพื่อปิดกล่องราคา
 
-> ลองกด **Test price** ในหน้าปลั๊กอินเพื่อค้นหา Ruby Ring ตัวอย่างที่มี Life และ Strength ได้ทันที
+> ลองกด **Try example item** ในหน้าปลั๊กอินเพื่อค้นหา Ruby Ring ตัวอย่างที่มี Life และ Strength ได้ทันที
 
 ## อ่านราคาอย่างไร
 
@@ -31,7 +31,7 @@
 | **Nearby rolls** | ราคาอ้างอิงของ Unique ที่ลดขั้นต่ำของออฟตัวเลขบางประเภทเหลือ 90% |
 | **All mods present, one roll relaxed** | ต้องมีออฟครบ แต่ยอมให้ตัวเลขหนึ่งออฟต่ำกว่าเกณฑ์ใกล้เคียงได้ |
 
-ตัวอย่าง Headhunter ด้านบนมี **Stun Threshold 29%** เป็น implicit เปิด **Trade filters** แล้วเช็กว่าเลือก Life, Strength และ Dexterity ครบ กด **Check selected mods** แล้วใช้ **Copy Trade search link** เพื่อดูประกาศจริง ระบบเทียบ Unique จะคงสถานะ Corrupted และเงื่อนไข Charm Slots ที่เลือกไว้
+ตัวอย่าง Headhunter ด้านบนมี **Stun Threshold 29%** เป็น implicit เปิด **Trade filters** แล้วเช็กว่าเลือก Life, Strength และ Dexterity ครบ กด **Apply filters and check price** แล้วใช้ **Copy Trade link** เพื่อดูประกาศจริง ระบบเทียบ Unique จะคงสถานะ Corrupted และเงื่อนไข Charm Slots ที่เลือกไว้
 
 ## ปรับให้เข้ากับวิธีเล่น
 
@@ -42,7 +42,7 @@
 <details>
 <summary>ถ้าราคาไม่ขึ้น และข้อมูลที่ใช้ค้นหา</summary>
 
-ตรวจว่าเปิด **Quick price overlay** แล้ว ลองคัดลอกอุปกรณ์แล้วกด **Read item + price** หากผลว่างให้ตรวจลีก ชื่อฐาน และม็อดที่เลือก หาก Trade จำกัดคำขอ ให้รอตามเวลาที่แจ้ง
+ตรวจว่าเปิด **Quick price overlay** แล้ว ลองคัดลอกอุปกรณ์แล้วกด **Price clipboard item** หากผลว่างให้ตรวจลีก ชื่อฐาน และม็อดที่เลือก หาก Trade จำกัดคำขอ ให้รอตามเวลาที่แจ้ง
 
 ปลั๊กอินส่งลีก ชื่อฐาน ระดับความหายาก ชื่อ Unique และตัวกรองที่เลือกไปยัง PoE2 Trade ไฟล์ `status.json` ในเครื่องมีรายละเอียดการค้นหา หากจะแชร์ปลั๊กอินให้ส่ง ZIP จากหน้า Releases
 
