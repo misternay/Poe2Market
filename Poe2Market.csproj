@@ -1,8 +1,8 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <GameHelperDir>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/gamehelper.txt').Trim())</GameHelperDir>
     <TargetFramework>net10.0-windows</TargetFramework>
-    <Version>1.5.4</Version>
+    <Version>1.5.5</Version>
     <AssemblyVersion>$(Version).0</AssemblyVersion>
     <FileVersion>$(Version).0</FileVersion>
     <PlatformTarget>x64</PlatformTarget>
@@ -15,7 +15,7 @@
     <Reference Include="$(GameHelperDir)/GameHelper.dll;$(GameHelperDir)/GameOffsets.dll;$(GameHelperDir)/ImGui.NET.dll;$(GameHelperDir)/ClickableTransparentOverlay.dll;$(GameHelperDir)/Newtonsoft.Json.dll" Private="false" />
   </ItemGroup>
   <Target Name="Install" AfterTargets="Build" Condition="'$(SkipInstall)' != 'true'">
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameHelperDir)/Plugins/Poe2Market" />
+    <Copy SourceFiles="$(TargetPath);$(MSBuildProjectDirectory)/plugin.json" DestinationFolder="$(GameHelperDir)/Plugins/Poe2Market" />
   </Target>
 </Project>
 

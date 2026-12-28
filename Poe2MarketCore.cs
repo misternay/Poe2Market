@@ -31,7 +31,7 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
     private string HotkeyName=>preferences.Modifiers==0
         ?KeyName(preferences.Hotkey):ModifierNames[preferences.Modifiers]+"+"+KeyName(preferences.Hotkey);
     private string TradeStatusName=>Trade.StatusOptions.First(option=>option.Value==preferences.TradeStatus).Label;
-    private string SettingsPath=>Path.Combine(DllDirectory,"settings.json");
+    private string SettingsPath=>Path.Combine(DllDirectory,"config","settings.json");
     private uint sequence;
     private long until,readUntil;
     private Vector2 anchor;
@@ -384,6 +384,9 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
     {
         try
         {
+            Directory.CreateDirectory(Path.Combine(DllDirectory,"config"));
+            var legacy=Path.Combine(DllDirectory,"settings.json");
+            if(!File.Exists(SettingsPath) && File.Exists(legacy)) File.Copy(legacy,SettingsPath);
             if(File.Exists(SettingsPath))
                 preferences=JsonSerializer.Deserialize<MarketSettings>(File.ReadAllText(SettingsPath))??new();
         }
@@ -400,6 +403,7 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
     {
         try
         {
+            Directory.CreateDirectory(Path.Combine(DllDirectory,"config"));
             var temporary=SettingsPath+".tmp";
             File.WriteAllText(temporary,JsonSerializer.Serialize(preferences));
             File.Move(temporary,SettingsPath,true);

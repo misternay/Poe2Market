@@ -1,4 +1,4 @@
-﻿# Poe2Market
+# Poe2Market
 
 Hover an item in Path of Exile 2 and press **Ctrl+C**. See the asking price for comparable rolls beside your cursor.
 
@@ -8,9 +8,15 @@ Hover an item in Path of Exile 2 and press **Ctrl+C**. See the asking price for 
 
 *Example from a test search in Conquerors of Wraeclast. Prices change as listings change.*
 
+## Install with GameHelper 3.1.0 or later
+
+Before the first upgrade, close GameHelper and copy settings.json from the plugin folder into config/ if no copy exists there. Alternatively, extract this ZIP over the old folder and enable the plugin once to migrate automatically. Future DLL updates preserve config/.
+
+Open **Settings → Plugins → Add from GitHub** and paste https://github.com/misternay/Poe2Market . Choose **Use DLL**, confirm and enable the plugin. For later releases use **Check for updates → Update**.
+
 ## First price check
 
-1. Download **Poe2Market-v1.5.4.zip** from the release assets and extract it into `GameHelper/Plugins`.
+1. Download **Poe2Market-v1.5.5.zip** from the release assets and extract it into `GameHelper/Plugins`.
 2. Select **Reload all plugins**, enable **Poe2Market** and check your league. LootValue can fill in the league and provide currency conversions.
 3. Hover equipment with an **English tooltip** and press **Ctrl+C**. Click or press **Esc** to dismiss the result.
 

@@ -4,4 +4,4 @@ Write the GameHelper directory to gamehelper.txt in UTF-8. Run dotnet build -c R
 
 ## Automated releases
 
-Set the Actions secret GAMEHELPER_SDK_URL to an HTTPS ZIP of the required GameHelper build references with GameHelper.dll at its root. Set the Actions variable GAMEHELPER_SDK_SHA256 to the archive digest. The workflow runs on version tags and skips builds until the digest is configured. Keep personal data out of the build references.
+Update the project Version and plugin.json together. Push a matching vX.Y.Z tag. Actions uses the official GameHelper 3.1.0 ZIP pinned by SHA-256 and publishes the DLL package, plugin.json and SHA256SUMS.txt.
