@@ -1,38 +1,45 @@
-﻿# Poe2Market 1.5.4 | Item Price Check
+﻿# Poe2Market
 
-Default listing type is Instant Buyout (Trade status: securable). Change Listing type in the plugin settings or Trade filters.
+ชี้ไอเทมใน Path of Exile 2 แล้วกด **Ctrl+C** เพื่อดูราคาตั้งขายของชิ้นที่มีออฟใกล้กันตรงข้างเมาส์
 
-แตก ZIP ลง GameHelper/Plugins แล้วเลือก Reload all plugins เปิด Poe2Market แล้วชี้ไอเทมในเกม กด Ctrl+C ครั้งเดียวเพื่อค้นราคาและแสดงข้างเมาส์ 7 วินาที คลิกซ้ายหรือกด Esc เพื่อซ่อน ระบบส่งข้อมูลตัวกรองไป PoE2 Trade อัตโนมัติ หากต้องการใช้แบบเดิม ปิด Ctrl+C quick price overlay แล้วเปิด Show item price window
+[**ดาวน์โหลดสำหรับ Windows x64**](https://github.com/misternay/Poe2Market/releases/latest) · [English](README.md) · [ประวัติรุ่น](CHANGELOG.md)
 
-กด Test price เพื่อทดสอบการค้นหา Ruby Ring ตัวอย่างโดยไม่ใช้คลิปบอร์ด ตรวจว่าเลขเวอร์ชันใน GameHelper และหน้าต่างปลั๊กอินเป็น 1.5.4 ก่อนทดสอบ
+![ตัวอย่าง Headhunter ที่มี Life 55, Strength 12, Dexterity 13 และ Stun Threshold 29%](docs/example.png)
 
-1. ตรวจลีก ชี้ไอเทมในเกม กด Ctrl+C แล้วกด Read item + price ใช้ข้อความไอเทมภาษาอังกฤษ ระบบส่งชื่อฐาน ความหายาก ลีก ม็อดที่เลือก และชื่อ Unique ไปยังตลาด PoE2 เพื่อค้นหาประกาศ
-2. ดู Suggested ใต้ชื่อไอเทม ถ้ามีเพียง 1–2 ประกาศจะเห็นราคาตั้งขายแทน หากไม่มีให้กด Drop last mod แล้ว Check selected mods ดู ช่วงราคาและจำนวนตัวอย่าง เลือก Asking prices เพื่อดูราคาแต่ละประกาศ
-3. เปิด Trade filters เพื่อเลือกม็อดและปรับ Min แล้วกด Check selected mods ค่าเริ่มต้นใช้ 85% ของค่าตัวเลขเดี่ยว ปัดลง ค่า 0 ค้นหาม็อดโดยไม่กำหนดขั้นต่ำ ตรวจว่าม็อดสำคัญถูกเลือก บรรทัดที่จับคู่ไม่ได้จะถูกข้าม
-4. กด Copy Trade search link หลังค้นสำเร็จเพื่อคัดลอกลิงก์จากรหัสค้นหาของตลาดโดยตรง
-5. ราคาแนะนำเป็นค่ากลางของประกาศราคาต่ำที่เข้าเงื่อนไขสูงสุด 10 รายการ ตัดผู้ขายซ้ำเมื่อมีข้อมูล ต้องมีอย่างน้อย 3 ราคา ใช้เรต LootValue ลีกเดียวกันที่อายุไม่เกิน 30 นาทีสำหรับแปลง Chaos/Divine/Exalted เมื่อทำได้ มิฉะนั้นใช้สกุลที่พบมากที่สุดเท่านั้น เป็นราคาตั้งขาย ไม่ใช่ราคาที่ขายได้จริง ระวังม็อดที่ไม่ได้เลือกและประกาศราคาหลอก
+*ตัวอย่างจากการทดสอบในลีก Conquerors of Wraeclast ตอนนั้นมี 10 ประกาศในช่วง 285–300 Divine ค่ากลางอยู่ที่ 292.5 Divine ราคาจริงเปลี่ยนตามตลาด*
 
-## English
-Enable Poe2Market. Hover English equipment in the foreground game and press Ctrl+C once. This automatically sends the item filters to Trade. The price appears beside the cursor for seven seconds. Left-click or press Esc to hide it. For manual mode, disable Ctrl+C quick price overlay and enable Show item price window. Use Test price to check a sample Ruby Ring without reading the clipboard. Verify league, copy English equipment text with Ctrl+C, then select Read item + price. The plugin sends the selected trade filters to PoE2 Trade. Expand Trade filters to adjust the league, base or minimum rolls, then click Check selected mods. Copy Trade search link uses the returned search ID. Search starts immediately unless Trade has rate-limited requests. Suggested is the median of up to ten low asking prices, with a minimum of three comparable offers. Review the filters and sample before selling. One or two offers are shown without a recommendation. Local status.json records the last lookup status, selected Trade filters and counts without the raw clipboard text. No trades are submitted. Availability depends on the trade website.
+## เช็กราคาชิ้นแรก
 
-## Development
-Write the GameHelper directory to gamehelper.txt in UTF-8. Run dotnet build -c Release using .NET 10 SDK. Run dotnet run --project tests/Tests.csproj with a LootValue cache. Append -- --live for one online test. The stat index uses identifiers from https://www.pathofexile.com/api/trade2/data/stats and may require updates.
+1. ดาวน์โหลด **Poe2Market-v1.5.4.zip** ในหัวข้อ Assets แล้วแตกไฟล์ลง `GameHelper/Plugins`
+2. กด **Reload all plugins** เปิด **Poe2Market** แล้วตรวจลีกให้ตรงกับตัวละคร ถ้ามี LootValue ปลั๊กอินจะใช้ข้อมูลลีกและเรตแปลงสกุลเงินจากที่นั่น
+3. ชี้อุปกรณ์ที่แสดงรายละเอียด **ภาษาอังกฤษ** แล้วกด **Ctrl+C** คลิกซ้ายหรือกด **Esc** เพื่อปิดกล่องราคา
 
+> ลองกด **Test price** ในหน้าปลั๊กอินเพื่อค้นหา Ruby Ring ตัวอย่างที่มี Life และ Strength ได้ทันที
 
+## อ่านราคาอย่างไร
 
-กด Ctrl+C บนไอเทมภาษาอังกฤษ แล้วกด Read item + price ระบบจะแยก Base type ของ Magic และ Normal จากรายชื่อฐานที่ฝังในปลั๊กอิน ถ้าช่องว่างให้กรอกชื่อฐานภาษาอังกฤษ เช่น Ruby Ring
+| ข้อความบนจอ | ความหมาย |
+| --- | --- |
+| **Suggested** | ค่ากลางจากประกาศราคาต่ำที่เข้าเงื่อนไข 3–10 รายการ |
+| **Only ask / Asks** | พบเพียง 1–2 ราคา ควรเปิดดูประกาศแต่ละชิ้นก่อนตั้งขาย |
+| **Nearby rolls** | ราคาอ้างอิงของ Unique ที่ลดขั้นต่ำของออฟตัวเลขบางประเภทเหลือ 90% |
+| **All mods present, one roll relaxed** | ต้องมีออฟครบ แต่ยอมให้ตัวเลขหนึ่งออฟต่ำกว่าเกณฑ์ใกล้เคียงได้ |
 
-For English Magic and Normal items, Read item + price detects the base from the bundled trade list (https://www.pathofexile.com/api/trade2/data/items). Check the Base type field under the item name and correct it if needed.
+ตัวอย่าง Headhunter ด้านบนมี **Stun Threshold 29%** เป็น implicit เปิด **Trade filters** แล้วเช็กว่าเลือก Life, Strength และ Dexterity ครบ กด **Check selected mods** แล้วใช้ **Copy Trade search link** เพื่อดูประกาศจริง ระบบเทียบ Unique จะคงสถานะ Corrupted และเงื่อนไข Charm Slots ที่เลือกไว้
 
+## ปรับให้เข้ากับวิธีเล่น
 
-## ตั้งปุ่มลัดและประเภทประกาศ
+- **Price hotkey** เลือก A–Z, 0–9 หรือ F1–F12 ร่วมกับ Ctrl, Shift หรือ Alt ได้ เมื่อปล่อยปุ่มลัดที่กำหนด ปลั๊กอินจะส่ง Ctrl+C
+- **Listing type** เริ่มที่ Instant Buyout ใช้กับทั้งราคาและลิงก์
+- **Min** เริ่มจากค่าจริงสำหรับโรล Unique ที่รองรับ ส่วน Rare และ Magic ที่มีตัวเลขเดียวเริ่มที่ 85% ตั้งเป็น 0 เพื่อค้นแค่การมีออฟนั้น
 
-เปิดหน้าตั้งค่า Poe2Market แล้วขยาย **Price hotkey** เพื่อเลือก **Modifiers** กับ **Key** รองรับ A–Z, 0–9 และ F1–F12 ค่าเริ่มต้นคือ Ctrl+C หากตั้งปุ่มอื่น ให้ชี้ไอเทมในเกมแล้วกดและปล่อยปุ่มลัด
+<details>
+<summary>ถ้าราคาไม่ขึ้น และข้อมูลที่ใช้ค้นหา</summary>
 
-เลือก **Listing type** เพื่อกำหนดประเภทประกาศที่ใช้คำนวณราคาและสร้างลิงก์ Trade ค่าเริ่มต้นคือ **Instant Buyout** ปลั๊กอินบันทึกการตั้งค่าไว้ใน settings.json ของ Poe2Market
+ตรวจว่าเปิด **Quick price overlay** แล้ว ลองคัดลอกอุปกรณ์แล้วกด **Read item + price** หากผลว่างให้ตรวจลีก ชื่อฐาน และม็อดที่เลือก หาก Trade จำกัดคำขอ ให้รอตามเวลาที่แจ้ง
 
-In Poe2Market settings, expand **Price hotkey** and choose **Modifiers** and **Key**. Keys include A–Z, 0–9, and F1–F12. Hover an item and press and release your shortcut. **Listing type** controls both prices and Trade links. Settings are saved locally. The defaults are Ctrl+C and Instant Buyout.
+ปลั๊กอินส่งลีก ชื่อฐาน ระดับความหายาก ชื่อ Unique และตัวกรองที่เลือกไปยัง PoE2 Trade ไฟล์ `status.json` ในเครื่องมีรายละเอียดการค้นหา หากจะแชร์ปลั๊กอินให้ส่ง ZIP จากหน้า Releases
 
-ไอเทม Unique จะค้นจากโรลที่เลือกในระดับเดียวกับไอเทมขึ้นไป โดยคงสถานะ Corrupted และจำนวน Charm Slots ที่เลือก หากผลมีน้อย ระบบจะลองเทียบโรลใกล้เคียงที่ 90% และแสดงแยกเป็นราคาอ้างอิง ถ้ายังไม่มี จะคงม็อดทุกตัวไว้และผ่อนเกณฑ์ตัวเลขหนึ่งม็อด โดยยังบังคับจำนวน Charm Slots และสถานะ Corrupted
-Unique lookups start with the selected rolls or better. When there are fewer than three comparable offers, the plugin checks nearby rolls at 90% and labels that price as a reference. If nearby rolls have no priced offers, all selected mods must still exist and one numerical threshold may be missed. Corruption and selected charm capacity stay in the search. The primary and reference links retain their own filters.
+</details>
 
+[วิธีคอมไพล์](docs/BUILD.md) · [แจ้งปัญหา](https://github.com/misternay/Poe2Market/issues)

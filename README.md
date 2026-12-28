@@ -1,23 +1,45 @@
 ﻿# Poe2Market
 
-Price English equipment in GameHelper using Instant Buyout, configurable shortcuts and roll comparisons. LootValue supplies optional conversion rates. Heavy Belt base stats use implicit filters.
+Hover an item in Path of Exile 2 and press **Ctrl+C**. See the asking price for comparable rolls beside your cursor.
 
-[Download Windows x64](https://github.com/misternay/Poe2Market/releases/latest) · [ภาษาไทย](README.th.md)
+[**Download for Windows x64**](https://github.com/misternay/Poe2Market/releases/latest) · [ภาษาไทย](README.th.md) · [Changelog](CHANGELOG.md)
 
-Choose **Poe2Market-v1.5.4.zip** under Assets. Extract into GameHelper/Plugins, reload all plugins and enable Poe2Market.
+![Example showing four Headhunter rolls and a median of 292.5 Divine across ten listings](docs/example.png)
 
-Default listing type is Instant Buyout (Trade status: securable). Change Listing type in the plugin settings or Trade filters.
+*Example from a test search in Conquerors of Wraeclast. Prices change as listings change.*
 
-Enable Poe2Market. Hover English equipment in the foreground game and press Ctrl+C once. This automatically sends the item filters to Trade. The price appears beside the cursor for seven seconds. Left-click or press Esc to hide it. For manual mode, disable Ctrl+C quick price overlay and enable Show item price window. Use Test price to check a sample Ruby Ring without reading the clipboard. Verify league, copy English equipment text with Ctrl+C, then select Read item + price. The plugin sends the selected trade filters to PoE2 Trade. Expand Trade filters to adjust the league, base or minimum rolls, then click Check selected mods. Copy Trade search link uses the returned search ID. Search starts immediately unless Trade has rate-limited requests. Suggested is the median of up to ten low asking prices, with a minimum of three comparable offers. Review the filters and sample before selling. One or two offers are shown without a recommendation. Local status.json records the last lookup status, selected Trade filters and counts without the raw clipboard text. No trades are submitted. Availability depends on the trade website.
+## First price check
 
-Write the GameHelper directory to gamehelper.txt in UTF-8. Run dotnet build -c Release using .NET 10 SDK. Run dotnet run --project tests/Tests.csproj with a LootValue cache. Append -- --live for one online test. The stat index uses identifiers from https://www.pathofexile.com/api/trade2/data/stats and may require updates.
+1. Download **Poe2Market-v1.5.4.zip** from the release assets and extract it into `GameHelper/Plugins`.
+2. Select **Reload all plugins**, enable **Poe2Market** and check your league. LootValue can fill in the league and provide currency conversions.
+3. Hover equipment with an **English tooltip** and press **Ctrl+C**. Click or press **Esc** to dismiss the result.
 
-For English Magic and Normal items, Read item + price detects the base from the bundled trade list (https://www.pathofexile.com/api/trade2/data/items). Check the Base type field under the item name and correct it if needed.
+> To try a sample first, open Poe2Market and click **Test price**. This searches for a Ruby Ring with Life and Strength.
 
-In Poe2Market settings, expand **Price hotkey** and choose **Modifiers** and **Key**. Keys include A–Z, 0–9, and F1–F12. Hover an item and press and release your shortcut. **Listing type** controls both prices and Trade links. Settings are saved locally. The defaults are Ctrl+C and Instant Buyout.
+## What is my item worth?
 
-Unique lookups start with the selected rolls or better. When there are fewer than three comparable offers, the plugin checks nearby rolls at 90% and labels that price as a reference. If nearby rolls have no priced offers, all selected mods must still exist and one numerical threshold may be missed. Corruption and selected charm capacity stay in the search. The primary and reference links retain their own filters.
+| Result | How to read it |
+| --- | --- |
+| **Suggested** | Median of up to ten low asking prices. At least three comparable offers are required. |
+| **Only ask / Asks** | One or two comparable offers. Check the individual listings before pricing. |
+| **Nearby rolls** | A separate Unique comparison using 90% of eligible numerical thresholds. |
+| **All mods present, one roll relaxed** | Each selected mod must appear. One eligible roll may fall below the nearby threshold. |
 
-## Automated releases
+For the belt above, **29% Stun Threshold** is an implicit. Open **Trade filters** to check that Life, Strength and Dexterity are also selected. Use **Check selected mods** and **Copy Trade search link** to inspect the listings. Unique comparisons preserve corruption status and selected charm capacity.
 
-Set the Actions secret GAMEHELPER_SDK_URL to an HTTPS ZIP of the required GameHelper build references with GameHelper.dll at its root. Set the Actions variable GAMEHELPER_SDK_SHA256 to the archive digest. The workflow runs on version tags and skips builds until the digest is configured. Keep personal data out of the build references.
+## Adjust the search
+
+- **Price hotkey** lets you choose a letter, number or F1–F12 with modifiers. Release the shortcut to send Ctrl+C.
+- **Listing type** defaults to Instant Buyout. It applies to both results and links.
+- **Min** starts at the copied value for supported Unique rolls and 85% for single numerical Rare and Magic rolls. Set it to zero to require the mod at any value.
+
+<details>
+<summary>Troubleshooting and data use</summary>
+
+If the overlay stays hidden, check **Quick price overlay** and try **Read item + price** after copying equipment. For empty results, verify the league and base type, then inspect the selected mods. If Trade limits requests, wait for the displayed interval.
+
+Searches send league, item type, rarity, Unique name when applicable and selected filters to PoE2 Trade. Local `status.json` includes search details. Share the release ZIP to keep personal settings and diagnostics private.
+
+</details>
+
+[Build from source](docs/BUILD.md) · [Report an issue](https://github.com/misternay/Poe2Market/issues)
