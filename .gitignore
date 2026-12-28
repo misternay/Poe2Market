@@ -1,0 +1,16 @@
+bin/
+obj/
+.venv*/
+__pycache__/
+paths.json
+gamehelper.txt
+reports/
+*.zip
+build/
+releases/
+*.tmp
+tests/last-search.txt
+status.json
+settings.json
+data/
+config/

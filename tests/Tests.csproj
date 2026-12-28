@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+<ItemGroup><EmbeddedResource Include="../base-types.txt" LogicalName="bases.txt" /><Compile Include="../Pricing.cs" /><EmbeddedResource Include="../stat-index.json" LogicalName="stats.json" /><Compile Include="../Trade.cs" /><Compile Include="../Market.cs" /></ItemGroup>
+</Project>
+
