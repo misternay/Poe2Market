@@ -119,3 +119,177 @@ if(args.Contains("--belt"))
     var check=await Pricing.Lookup(m.League,Trade.Payload(belt,m.League,belt.Base,beltMods),m,CancellationToken.None);
     Console.WriteLine(check.Suggestion+" "+check.Detail);
 }
+var svalinnText="""
+Item Class: Tower Shields
+Rarity: Unique
+Svalinn
+Crucible Tower Shield
+--------
+Block chance: 33% (augmented)
+Armour: 480 (augmented)
+Runic Ward: 76 (augmented)
+--------
+Requires: Level 60, 61 (augmented) Str
+--------
+Sockets: S S
+--------
+Item Level: 81
+--------
+30% increased Block chance (rune)
+--------
+Grants Skill: Raise Shield
+Grants Skill: Level 18 Cast on Block
+--------
+{ Unique Modifier }
++76(50-100) to maximum Runic Ward
+{ Unique Modifier — Armour }
+231(200-300)% increased Armour
+{ Unique Modifier }
+Chance to Block Damage is Lucky
+{ Unique Modifier }
+You take 5(0-20)% of damage from Blocked Hits
+--------
+Corrupted
+""";
+foreach(int taken in new[]{5,0})
+{
+    var shield=Request.Parse(svalinnText.Replace("take 5(","take "+taken+"("))!;
+    var shieldMods=Trade.Match(shield);
+    Trade.SelectDefaultMods(shield,shieldMods);
+    var exact=Trade.Payload(shield,m.League,shield.Base,shieldMods);
+    foreach(var json in new[]{exact,Trade.NearbyRollPayload(shield,shield.Base,shieldMods,Trade.DefaultStatus),
+        Trade.PartialRollPayload(shield,shield.Base,shieldMods,Trade.DefaultStatus)})
+    {
+        using var doc=System.Text.Json.JsonDocument.Parse(json);
+        var q=doc.RootElement.GetProperty("query");
+        var filters=q.GetProperty("stats")[0].GetProperty("filters").EnumerateArray().ToDictionary(x=>x.GetProperty("id").GetString()!);
+        var cap=filters["explicit.stat_2905515354"].GetProperty("value");
+        if(cap.GetProperty("max").GetInt32()!=taken || cap.TryGetProperty("min",out _) ||
+            q.GetProperty("filters").GetProperty("misc_filters").GetProperty("filters").GetProperty("corrupted").GetProperty("option").GetString()!="true")
+            throw new Exception("Svalinn damage cap or corruption lost");
+        if(json==exact && (filters["explicit.stat_1062208444"].GetProperty("value").GetProperty("min").GetInt32()!=231 ||
+            filters["explicit.stat_774059442"].GetProperty("value").GetProperty("min").GetInt32()!=76))
+            throw new Exception("Svalinn local defences");
+    }
+    if(taken==5 && args.Contains("--svalinn")){
+        var live=await Pricing.Lookup(m.League,exact,m,CancellationToken.None);
+        Console.WriteLine(live.Suggestion+" "+live.Detail+" "+live.Link);
+    }
+}
+Console.WriteLine("SVALINN PASS");
+var formation=Request.Parse("""
+Item Class: Body Armours
+Rarity: Unique
+The Fallen Formation
+Lamellar Mail
+--------
+Quality: +20% (augmented)
+Armour: 535 (augmented)
+Evasion Rating: 484 (augmented)
+--------
+Requires: Level 54, 46 (augmented) Str, 46 (augmented) Dex
+--------
+Sockets: S S S
+--------
+Item Level: 81
+--------
+Hits against you have 50% reduced Critical Damage Bonus (rune)
++13% to Chaos Resistance (rune)
+15% of Damage is taken from Mana before Life (rune)
+--------
+{ Implicit Modifier }
+19(15-20)% increased Cooldown Recovery Rate
+--------
+Grants Skill: Level 18 Enduring Legacy
+--------
+{ Unique Modifier — Armour, Evasion }
+94(90-125)% increased Armour and Evasion
+{ Unique Modifier }
++60 to Spirit
+{ Unique Modifier — Attribute }
++18(10-20) to Strength and Dexterity
+{ Unique Modifier — Life }
+11(8-12) Life Regeneration per second
+{ Unique Modifier — Aura }
+Allies in your Presence gain 15(15-25)% of the total Armour on your equipped Armour Items
+Allies in your Presence gain 15(15-25)% of the total Evasion on your equipped Armour Items
+--------
+Corrupted
+""")!;
+var fm=Trade.Match(formation);
+Trade.SelectDefaultMods(formation,fm);
+var full=Trade.Payload(formation,m.League,formation.Base,fm);
+foreach(var json in new[]{full,Trade.NearbyRollPayload(formation,formation.Base,fm,Trade.DefaultStatus),
+    Trade.PartialRollPayload(formation,formation.Base,fm,Trade.DefaultStatus)})
+{
+    using var doc=System.Text.Json.JsonDocument.Parse(json);
+    var q=doc.RootElement.GetProperty("query");
+    var groups=q.GetProperty("filters");
+    var stats=q.GetProperty("stats")[0].GetProperty("filters").EnumerateArray().ToDictionary(x=>x.GetProperty("id").GetString()!);
+    int MinRoll(string id)=>stats[id].GetProperty("value").GetProperty("min").GetInt32();
+    if(groups.GetProperty("equipment_filters").GetProperty("filters").GetProperty("total_augment_sockets").GetProperty("min").GetInt32()!=3 ||
+       groups.GetProperty("misc_filters").GetProperty("filters").GetProperty("corrupted").GetProperty("option").GetString()!="true" ||
+       MinRoll("explicit.stat_1004313259")!=15 || MinRoll("skill.enduring_legacy_reservation")!=18 ||
+       stats["skill.enduring_legacy_reservation"].GetProperty("value").GetProperty("max").GetInt32()!=18 ||
+       MinRoll("explicit.stat_3981240776")!=60 || stats.ContainsKey("explicit.stat_1004011302") || stats.Count!=7 ||
+       json==full && (MinRoll("implicit.stat_1004011302")!=19 || MinRoll("explicit.stat_3981240776")!=60 ||
+        MinRoll("explicit.stat_2451402625")!=94 || MinRoll("explicit.stat_538848803")!=18 || MinRoll("explicit.stat_3325883026")!=11))
+        throw new Exception("Fallen Formation filters: "+json);
+}
+Console.WriteLine("FORMATION PASS");
+if(args.Contains("--formation")){
+    var prices=await Pricing.Compare(m.League,full,Trade.NearbyRollPayload(formation,formation.Base,fm,Trade.DefaultStatus),
+        Trade.PartialRollPayload(formation,formation.Base,fm,Trade.DefaultStatus),m,CancellationToken.None);
+    Console.WriteLine(prices.Matched.Suggestion+" "+prices.Matched.Detail);
+    Console.WriteLine(prices.ReferenceLabel+" "+prices.Reference?.Suggestion+" "+prices.Reference?.Detail+" "+prices.ReferenceWarning);
+    File.WriteAllText("tests/last-search.txt",prices.Reference?.Link??prices.Matched.Link);
+}
+if(args.Contains("--audit"))
+{
+    using var data=System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(File.ReadAllText("gamehelper.txt").Trim(),"Plugins","LootValue","price_cache.json")));
+    var missing=new Dictionary<string,int>();
+    int items=0,lines=0,recognized=0,used=0,empty=0;
+    foreach(var entry in data.RootElement.GetProperty("UniqueListings").EnumerateObject())
+    {
+        foreach(var row in entry.Value.EnumerateArray())
+        {
+            var raw=row.GetProperty("ExplicitMods").EnumerateArray().Select(x=>x.GetString()!).ToArray();
+            if(raw.Length==0)continue;
+            items++;
+            var sample=new Request(row.GetProperty("Name").GetString()!,row.GetProperty("BaseType").GetString()!,1,"Unique",[]);
+            int active=0;
+            foreach(var line in raw)
+            {
+                lines++;
+                var text=System.Text.RegularExpressions.Regex.Replace(line,@"\(([+-]?\d+(?:\.\d+)?)-[+-]?\d+(?:\.\d+)?\)","$1");
+                var match=Trade.Match(sample with {Mods=[text]});
+                Trade.SelectDefaultMods(sample,match);
+                if(match.Count>0)recognized++;
+                else missing[line]=missing.GetValueOrDefault(line)+1;
+                if(match.Any(x=>x.Selected)){used++;active++;}
+            }
+            if(active==0)empty++;
+        }
+    }
+    Console.WriteLine($"Sampled {items} items with {lines} individual lines. Matched {recognized}, selected {used}, items without defaults {empty}");
+    foreach(var pair in missing.OrderByDescending(x=>x.Value).Take(22))Console.WriteLine($"{pair.Value} {pair.Key}");
+}
+var astramentis=Request.Parse("Rarity: Unique\nAstramentis\nStellar Amulet\n--------\n+5 to all Attributes (implicit)\n+81 to all Attributes")!;
+var am=Trade.Match(astramentis);
+Trade.SelectDefaultMods(astramentis,am);
+using(var parsed=System.Text.Json.JsonDocument.Parse(Trade.Payload(astramentis,m.League,astramentis.Base,am)))
+{
+    var group=parsed.RootElement.GetProperty("query").GetProperty("stats")[1];
+    if(group.GetProperty("type").GetString()!="count" || group.GetProperty("value").GetProperty("min").GetInt32()!=1 ||
+        group.GetProperty("filters").GetArrayLength()!=2 || group.GetProperty("filters").EnumerateArray().Any(x=>x.GetProperty("value").GetProperty("min").GetInt32()!=81))
+        throw new Exception("Ambiguous all attributes ids");
+}
+var skippedLines=new List<string>();
+var mage=Request.Parse("Rarity: Unique\nMageblood\nUtility Belt\n--------\nHas 2 Charm Slots\n20% of Flask Recovery applied Instantly\nLegacy of Jade\nLegacy of Jade\nLegacy of Gold\n+123 to Unknown Stat")!;
+var mageMods=Trade.Match(mage,skippedLines);
+Trade.SelectDefaultMods(mage,mageMods);
+if(mageMods.Count(x=>x.Selected && x.Legacy)!=2 || !mageMods.Any(x=>x.IsCharmSlot && x.Selected) ||
+   !mageMods.Any(x=>x.Id=="implicit.stat_462041840") || skippedLines.Count!=2)throw new Exception("Legacy coverage");
+var cast=Trade.Match(Request.Parse(svalinnText)!).Single(x=>x.ExactLevel);
+if(cast.Minimum!=18 || cast.SkillName!="Cast on Block" || cast.Id!="skill.cast_on_block")throw new Exception("Cast on Block");
+Console.WriteLine("UNIQUE COVERAGE PASS");

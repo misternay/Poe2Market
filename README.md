@@ -16,7 +16,7 @@ Open **Settings → Plugins → Add from GitHub** and paste https://github.com/m
 
 ## First price check
 
-1. Download **Poe2Market-v1.5.6.zip** from the release assets and extract it into `GameHelper/Plugins`.
+1. Download **Poe2Market-v1.5.7.zip** from the release assets and extract it into `GameHelper/Plugins`.
 2. Select **Reload all plugins**, enable **Poe2Market** and check your league. LootValue can fill in the league and provide currency conversions.
 3. Hover equipment with an **English tooltip** and press **Ctrl+C**. Click or press **Esc** to dismiss the result.
 
@@ -26,7 +26,7 @@ Open **Settings → Plugins → Add from GitHub** and paste https://github.com/m
 
 | Result | How to read it |
 | --- | --- |
-| **Suggested** | Median of up to ten low asking prices. At least three comparable offers are required. |
+| **Low ask median** | Median of up to ten low asking prices. At least three comparable offers are required. |
 | **Only ask / Asks** | One or two comparable offers. Check the individual listings before pricing. |
 | **Nearby rolls** | A separate Unique comparison using 90% of eligible numerical thresholds. |
 | **All mods present, one roll relaxed** | Each selected mod must appear. One eligible roll may fall below the nearby threshold. |
@@ -37,6 +37,7 @@ For the belt above, **29% Stun Threshold** is an implicit. Open **Trade filters*
 
 - **Price hotkey** lets you choose a letter, number or F1–F12 with modifiers. Release the shortcut to send Ctrl+C.
 - **Listing type** defaults to Instant Buyout. It applies to both results and links.
+- **Max** caps damage taken from blocked hits on Svalinn. Zero requires a perfect roll. **Exact** keeps the selected skill level. Review **Incomplete comparison** in Trade filters for unsupported rolls and repeated Legacies.
 - **Min** starts at the copied value for supported Unique rolls and 85% for single numerical Rare and Magic rolls. Set it to zero to require the mod at any value.
 
 <details>

@@ -189,6 +189,7 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
         }
     }
     private List<ModFilter> mods=new();
+    private readonly List<string> skipped=new();
     private static readonly Vector4 Gold=new(.98f,.77f,.4f,1);
     private static readonly Vector4 Mint=new(.4f,.9f,.75f,1);
     private static readonly Vector4 Muted=new(.66f,.72f,.78f,1);
@@ -290,15 +291,25 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
             int count=result.ComparableCount;
             int selected=mods.Count(m=>m.Selected);
             string scope=selected==0?"Base market":selected==1?"1 mod":$"{selected} mods";
-            string title=parts.Length==1?"Trade search":parts[0]=="Suggested"?"Suggested price":parts[0];
-            PriceBand(title+"   /   "+scope,parts[^1],count>=3?Mint:Gold);
+            string title=parts.Length==1?"Trade search":parts[0]=="Suggested"?"Low ask median":parts[0];
+            bool nearbyOnly=count==0 && comparison?.Reference!=null;
+            PriceBand(title+"   /   "+scope,nearbyOnly?"No exact matches":parts[^1],count>=5 && skipped.Count==0?Mint:Gold);
             var details=result.Detail.Split("   |   ");
             if(details.Length>=2)
             {
                 Pair(details[0],details[1],new Vector4(.9f,.94f,.98f,1));
                 if(details.Length>2)ColoredWrap(Gold,details[2]);
             }
-            else ColoredWrap(Muted,result.Detail);
+            else if(!nearbyOnly)ColoredWrap(Muted,result.Detail);
+            if(item?.Rarity=="Unique" && mods.Any(m=>m.Selected && m.UsesMaximum))
+                ColoredWrap(Muted,$"Blocked hit damage taken: at most {mods.First(m=>m.Selected && m.UsesMaximum).Minimum:0.###}%");
+            foreach(var skill in mods.Where(m=>m.Selected && m.ExactLevel && m.Minimum>0))
+                ColoredWrap(Muted,$"{skill.SkillName}: level {skill.Minimum:0} only");
+            if(item?.Rarity=="Unique" && item.AugmentSockets>0)
+                ColoredWrap(Muted,$"At least {item.AugmentSockets} sockets. Socketed items may differ.");
+            if(skipped.Count>0)ColoredWrap(Gold,$"Incomplete comparison ({skipped.Count}). Review Trade filters.");
+            if(item?.Rarity=="Normal")ColoredWrap(Gold,"Normal base only. No Unique modifiers priced.");
+            if(item?.Rarity=="Unique" && selected==0)ColoredWrap(Gold,"No rolls compared. Base market only.");
             if(comparison?.Reference is { } reference)
             {
                 ImGui.Separator();
@@ -326,9 +337,9 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
         try
         {
             var info=new {version=VersionLabel,time=DateTimeOffset.Now,state,rarity=item?.Rarity,
-                matched=mods.Count,selected=mods.Count(m=>m.Selected),offers=result?.ComparableCount,
+                skipped=skipped.Count,sockets=item?.AugmentSockets,matched=mods.Count,selected=mods.Count(m=>m.Selected),offers=result?.ComparableCount,
                 corrupted=item?.Corrupted,unique=item?.Rarity=="Unique"?item.Name:null,baseType,league,listingType=preferences.TradeStatus,
-                filters=mods.Where(m=>m.Selected).Select(m=>new {id=m.Id,min=m.Minimum}),
+                filters=mods.Where(m=>m.Selected).Select(m=>new {id=m.Id,alternatives=m.Alternatives,min=m.UsesMaximum?(double?)null:m.Minimum,max=m.UsesMaximum || m.ExactLevel && m.Minimum>0?m.Minimum:(double?)null}),
                 referenceOffers=comparison?.Reference?.ComparableCount};
             File.WriteAllText(Path.Combine(DllDirectory,"status.json"),System.Text.Json.JsonSerializer.Serialize(info));
         }
@@ -539,7 +550,7 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
     }
     private void Import(bool test=false,string? copied=null)
     {
-        visible=false;Invalidate();mods.Clear();
+        visible=false;Invalidate();mods.Clear();skipped.Clear();
         Report(test?"test requested":"reading clipboard");
         try
         {
@@ -552,7 +563,7 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
         }
         Refresh();
         baseType=item.Base!=""?item.Base:item.Rarity=="Normal"?item.Name:"";
-        try {mods=Trade.Match(item);}
+        try {mods=Trade.Match(item,skipped);}
         catch(Exception e){warning="Stat matching failed: "+e.GetType().Name;Report(warning);return;}
         Trade.SelectDefaultMods(item,mods);
         Check();
@@ -607,23 +618,33 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
     }
     private void DrawModFilters()
     {
+        if(skipped.Count>0)
+        {
+            ColoredWrap(Gold,"Not fully compared");
+            foreach(string line in skipped)ColoredWrap(Muted,line);
+            ImGui.Separator();
+        }
         if(mods.Count==0)
         {
             ColoredWrap(Muted,"No matching mods found.");
             return;
         }
         ImGui.Separator();
-        if(item?.Rarity=="Unique")
+        if(mods.Any(m=>m.ExactLevel))
+            ColoredWrap(Muted,"Exact skill levels stay fixed in reference searches.");
+        else if(item?.Rarity=="Unique")
             ColoredWrap(Muted,"Unique searches start at the copied rolls. Nearby and relaxed roll prices are shown separately when matches are scarce.");
         else
             ColoredWrap(Muted,"Min defaults to 85% of the copied roll.");
-        ColoredWrap(Muted,"Set Min to 0 to match the mod at any roll.");
+        ColoredWrap(Muted,mods.Any(m=>m.UsesMaximum)
+            ?"Max limits damage taken. Max 0 requires a perfect roll. Other limits are minimums."
+            :"Set Min to 0 to match the mod at any roll.");
         if(ImGui.SmallButton("Select all")){foreach(var mod in mods)mod.Selected=true;Invalidate();}
         ImGui.SameLine();
         if(ImGui.SmallButton("Clear filters")){foreach(var mod in mods)mod.Selected=false;Invalidate();}
         if(!ImGui.BeginTable("##rolls",2,ImGuiTableFlags.RowBg|ImGuiTableFlags.PadOuterX))return;
         ImGui.TableSetupColumn("Modifier",ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("Min",ImGuiTableColumnFlags.WidthFixed,88);
+        ImGui.TableSetupColumn(mods.Any(m=>m.UsesMaximum || m.ExactLevel)?"Limit":"Min",ImGuiTableColumnFlags.WidthFixed,96);
         ImGui.TableHeadersRow();
         for(int i=0;i<mods.Count;i++)
         {
@@ -633,7 +654,7 @@ public sealed class Poe2MarketCore : PCore<MarketSettings>
             ImGui.TableNextColumn();
             if(ImGui.Checkbox("##use",ref m.Selected))Invalidate();
             ImGui.SameLine();
-            ColoredWrap(m.Selected?new Vector4(.94f,.96f,.98f,1):Muted,m.Label);
+            ColoredWrap(m.Selected?new Vector4(.94f,.96f,.98f,1):Muted,m.UsesMaximum?"Max: "+m.Label:m.ExactLevel?"Exact: "+m.Label:m.Label);
             ImGui.TableNextColumn();
             if(m.Selected)
             {

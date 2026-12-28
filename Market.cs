@@ -6,6 +6,8 @@ namespace Poe2Market;
 public record Quote(string Key,string Name,string Base,double Chaos,bool Unique);
 public record Request(string Name,string Base,int Quantity,string Rarity,string[] Mods)
 {
+    public int AugmentSockets => Mods.FirstOrDefault(l=>l.StartsWith("Sockets:",StringComparison.OrdinalIgnoreCase))
+        is string sockets ? Regex.Matches(sockets[8..],@"\bS\b").Count : 0;
     public bool Corrupted => Mods.Contains("Corrupted",StringComparer.OrdinalIgnoreCase);
 
     private static readonly Lazy<HashSet<string>> Bases=new(()=>
