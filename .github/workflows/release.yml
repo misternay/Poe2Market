@@ -1,0 +1,51 @@
+name: Build Windows release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    if: startsWith(github.ref, 'refs/tags/v') && vars.GAMEHELPER_SDK_SHA256 != ''
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare GameHelper build references
+        env:
+          SDK_URL: ${{ secrets.GAMEHELPER_SDK_URL }}
+          SDK_HASH: ${{ vars.GAMEHELPER_SDK_SHA256 }}
+        run: |
+          if ($env:SDK_URL -notlike 'https://*') { throw 'Set GAMEHELPER_SDK_URL' }
+          Invoke-WebRequest -Uri $env:SDK_URL -OutFile sdk.zip
+          if ((Get-FileHash sdk.zip).Hash -ne $env:SDK_HASH) { throw 'SDK checksum mismatch' }
+          Expand-Archive sdk.zip sdk
+          (Resolve-Path sdk).Path | Set-Content gamehelper.txt
+      - name: Package plugin
+        run: |
+          if (Test-Path build.ps1) {
+            ./build.ps1 -PackageOnly
+          } else {
+            dotnet build Poe2Market.csproj -c Release -p:SkipInstall=true
+            if ($LASTEXITCODE) { throw 'Build failed' }
+            New-Item -ItemType Directory -Path releases, staging/Poe2Market -Force
+            Copy-Item bin/Release/net10.0-windows/Poe2Market.dll,README.md,README.th.md staging/Poe2Market
+            Compress-Archive staging/Poe2Market releases/Poe2Market.zip
+          }
+      - name: Publish versioned ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:GITHUB_REF_NAME -notmatch '^v[0-9]+[.][0-9]+[.][0-9]+$') { throw 'Invalid version' }
+          Set-Location releases
+          $name = 'Poe2Market'
+          $file = "$name-$env:GITHUB_REF_NAME.zip"
+          Rename-Item "$name.zip" $file
+          ((Get-FileHash $file).Hash.ToLower() + '  ' + $file) | Set-Content SHA256SUMS.txt -Encoding ascii
+          gh release create $env:GITHUB_REF_NAME $file SHA256SUMS.txt --verify-tag --generate-notes

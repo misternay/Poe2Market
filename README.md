@@ -17,3 +17,7 @@ For English Magic and Normal items, Read item + price detects the base from the 
 In Poe2Market settings, expand **Price hotkey** and choose **Modifiers** and **Key**. Keys include A–Z, 0–9, and F1–F12. Hover an item and press and release your shortcut. **Listing type** controls both prices and Trade links. Settings are saved locally. The defaults are Ctrl+C and Instant Buyout.
 
 Unique lookups start with the selected rolls or better. When there are fewer than three comparable offers, the plugin checks nearby rolls at 90% and labels that price as a reference. If nearby rolls have no priced offers, all selected mods must still exist and one numerical threshold may be missed. Corruption and selected charm capacity stay in the search. The primary and reference links retain their own filters.
+
+## Automated releases
+
+Set the Actions secret GAMEHELPER_SDK_URL to an HTTPS ZIP of the required GameHelper build references with GameHelper.dll at its root. Set the Actions variable GAMEHELPER_SDK_SHA256 to the archive digest. The workflow runs on version tags and skips builds until the digest is configured. Keep personal data out of the build references.
