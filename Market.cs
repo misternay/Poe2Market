@@ -8,7 +8,10 @@ public record Request(string Name,string Base,int Quantity,string Rarity,string[
 {
     public int AugmentSockets => Mods.FirstOrDefault(l=>l.StartsWith("Sockets:",StringComparison.OrdinalIgnoreCase))
         is string sockets ? Regex.Matches(sockets[8..],@"\bS\b").Count : 0;
+    public int ItemLevel => Mods.FirstOrDefault(l=>l.StartsWith("Item Level:",StringComparison.OrdinalIgnoreCase))
+        is string level && int.TryParse(level[11..].Trim(),out int n) ? n : 0;
     public bool Corrupted => Mods.Contains("Corrupted",StringComparer.OrdinalIgnoreCase);
+    public bool IsTablet => Base.EndsWith(" Tablet",StringComparison.OrdinalIgnoreCase);
 
     private static readonly Lazy<HashSet<string>> Bases=new(()=>
     {

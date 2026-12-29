@@ -3,10 +3,12 @@ using System.Text;
 using System.Globalization;
 namespace Poe2Market;
 
-public record Offer(double Amount,string Unit,string Seller);
+public record Offer(double Amount,string Unit,string Seller,int ItemLevel=0,DateTimeOffset? Indexed=null,bool Corrupted=false);
 public record PriceResult(string Link,string Suggestion,string Detail,string[] Examples)
 {
     public int ComparableCount { get; init; }
+    public int TotalMatches { get; init; }
+    public Offer[] Offers { get; init; } = Array.Empty<Offer>();
 }
 public record PriceComparison(PriceResult Matched, PriceResult? Reference=null, string? ReferenceLabel=null, string? ReferenceWarning=null);
 
@@ -16,6 +18,15 @@ public static class Pricing
     private static readonly HttpClient Client=new() {Timeout=TimeSpan.FromSeconds(12)};
     private static long resume;
     static Pricing() => Client.DefaultRequestHeaders.UserAgent.ParseAdd("Poe2Market/1.1");
+    public static string FormatAge(DateTimeOffset? indexed)
+    {
+        if(indexed is not { } time)return "";
+        var elapsed=DateTimeOffset.UtcNow-time;
+        if(elapsed.TotalMinutes<1)return "<1m";
+        if(elapsed.TotalHours<1)return $"{(int)elapsed.TotalMinutes}m";
+        if(elapsed.TotalDays<1)return $"{(int)elapsed.TotalHours}h";
+        return $"{(int)elapsed.TotalDays}d";
+    }
     private static async Task<JsonDocument> Send(string path,string? body,CancellationToken cancel)
     {
         using var req=new HttpRequestMessage(body==null?HttpMethod.Get:HttpMethod.Post,Site+"/api/trade2/"+path);
@@ -30,9 +41,11 @@ public static class Pricing
         if(!response.IsSuccessStatusCode) throw new InvalidOperationException($"Trade HTTP {(int)response.StatusCode}. Check league, base and filters.");
         return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancel).ConfigureAwait(false));
     }
-    public static PriceResult Estimate(string link,List<Offer> offers,Market? rates)
+    public static PriceResult Estimate(string link,List<Offer> offers,Market? rates,int totalMatches=0)
     {
         var shown=offers.Select(o=>$"{o.Amount:0.####} {o.Unit}").ToArray();
+        var offerList=offers.ToArray();
+        int total=Math.Max(totalMatches,offerList.Length);
         bool convert=rates!=null && rates.Divine>0 && rates.Exalted>0 &&
             DateTimeOffset.UtcNow-rates.Updated<TimeSpan.FromMinutes(30);
         string unit=offers.GroupBy(o=>o.Unit).OrderByDescending(g=>g.Count()).FirstOrDefault()?.Key??"";
@@ -49,17 +62,18 @@ public static class Pricing
         }
         prices.Sort();
         int n=prices.Count;
-        if(n==0)return new(link,"No priced matches","Try fewer mods or lower Min.",shown);
+        if(n==0)return new(link,"No priced matches","Try Broad (-15%) or fewer mods.",shown) {TotalMatches=total,Offers=offerList};
         if(n<3)return new(link,n==1?$"Only ask   {prices[0]:0.####} {unit}":$"Asks   {prices[0]:0.####} - {prices[1]:0.####} {unit}",
-            "Too few comparable offers to recommend a price.",shown) {ComparableCount=n};
+            "Too few comparable offers to recommend a price.",shown) {ComparableCount=n,TotalMatches=total,Offers=offerList};
         double median=(prices[(n-1)/2]+prices[n/2])/2;
         return new(link,$"Suggested   {median:0.####} {unit}",
-            $"Median of {n} low asks   |   {prices[0]:0.####} - {prices[^1]:0.####} {unit}"+(n<5?"   |   Thin sample":""),shown) {ComparableCount=n};
+            $"Median of {n} low asks   |   {prices[0]:0.####} - {prices[^1]:0.####} {unit}"+(n<5?"   |   Thin sample":""),shown) {ComparableCount=n,TotalMatches=total,Offers=offerList};
     }
     public static async Task<PriceComparison> Compare(string league,string primary,string? nearby,string? partialRolls,
-        Market? rates,CancellationToken cancel)
+        Market? rates,CancellationToken cancel,Action<PriceResult>? onMatched=null)
     {
         var matched=await Lookup(league,primary,rates,cancel).ConfigureAwait(false);
+        onMatched?.Invoke(matched);
         if(matched.ComparableCount>=3 || partialRolls==null)return new(matched);
 
         PriceResult? reference=null;
@@ -94,6 +108,7 @@ public static class Pricing
         var encoded=Uri.EscapeDataString(league.Trim());
         using var search=await Send("search/poe2/"+encoded,payload,cancel).ConfigureAwait(false);
         var id=Uri.EscapeDataString(search.RootElement.GetProperty("id").GetString()!);
+        int totalMatches=search.RootElement.TryGetProperty("total",out var totalProp) && totalProp.TryGetInt32(out int totalValue)?totalValue:0;
         string link=Site+"/trade2/search/poe2/"+encoded+"/"+id;
         var ids=search.RootElement.GetProperty("result").EnumerateArray().Take(10)
             .Select(x=>Uri.EscapeDataString(x.GetString()!)).ToArray();
@@ -109,9 +124,18 @@ public static class Pricing
                    !double.IsFinite(a)||a<=0||!price.TryGetProperty("currency",out var cur))continue;
                 string seller=listing.TryGetProperty("account",out var acc)&&acc.ValueKind==JsonValueKind.Object &&
                     acc.TryGetProperty("name",out var name)?name.GetString()??"":"";
-                offers.Add(new(a,cur.GetString()??"",seller));
+                DateTimeOffset? indexed=listing.TryGetProperty("indexed",out var idx) &&
+                    DateTimeOffset.TryParse(idx.GetString(),CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var ts)?ts:null;
+                int itemLevel=0;
+                bool corrupted=false;
+                if(row.TryGetProperty("item",out var itemObj) && itemObj.ValueKind==JsonValueKind.Object)
+                {
+                    if(itemObj.TryGetProperty("ilvl",out var lv) && lv.TryGetInt32(out int parsedLevel))itemLevel=parsedLevel;
+                    if(itemObj.TryGetProperty("corrupted",out var corr) && corr.ValueKind==JsonValueKind.True)corrupted=true;
+                }
+                offers.Add(new(a,cur.GetString()??"",seller,itemLevel,indexed,corrupted));
             }
         }
-        return Estimate(link,offers,rates?.League==league?rates:null);
+        return Estimate(link,offers,rates?.League==league?rates:null,totalMatches);
     }
 }

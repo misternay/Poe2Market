@@ -293,3 +293,132 @@ if(mageMods.Count(x=>x.Selected && x.Legacy)!=2 || !mageMods.Any(x=>x.IsCharmSlo
 var cast=Trade.Match(Request.Parse(svalinnText)!).Single(x=>x.ExactLevel);
 if(cast.Minimum!=18 || cast.SkillName!="Cast on Block" || cast.Id!="skill.cast_on_block")throw new Exception("Cast on Block");
 Console.WriteLine("UNIQUE COVERAGE PASS");
+
+// Abyss Tablet matching, presets and exact 100% item search
+var abyssTabletText="""
+Item Class: Tablet
+Rarity: Rare
+Empyrean Summons
+Abyss Tablet
+--------
+Adds Abysses to a Map (implicit)
+10 uses remaining (implicit)
+--------
+Item Level: 80
+--------
+Map has 32% increased number of Rare Monsters
+Monsters have 13% increased Effectiveness
+Abysses in Map spawn 28% increased Monsters
+3 additional Rare Monsters are spawned from Abysses in Map
+--------
+Can be used in a personal Map Device to add modifiers to a Map.
+""";
+var tablet=Request.Parse(abyssTabletText)!;
+if(!tablet.IsTablet || tablet.ItemLevel!=80 || tablet.Corrupted)throw new Exception("Tablet parse");
+var tabletMods=Trade.Match(tablet);
+if(tabletMods.Count!=5 || !tabletMods.Any(x=>x.Id=="pseudo.pseudo_number_of_uses_remaining" && x.Roll==10))
+    throw new Exception("Tablet uses remaining or explicit mods missing: "+string.Join(", ",tabletMods.Select(x=>x.Id)));
+if(Trade.DefaultPresetFor(tablet)!=SearchPreset.Exact)throw new Exception("Tablet should default to Exact");
+var tabletOpts=new SearchOptions();
+Trade.ApplyPreset(tablet,tabletMods,SearchPreset.Exact,tabletOpts);
+if(tabletMods.Count(x=>x.Selected)!=5 ||
+   tabletMods.Single(x=>x.Id=="pseudo.pseudo_number_of_uses_remaining").Minimum!=10 ||
+   tabletMods.Single(x=>x.Id=="explicit.stat_3793155082").Minimum!=32 ||
+   tabletMods.Single(x=>x.Id=="explicit.stat_2065500219").Minimum!=13 ||
+   tabletMods.Single(x=>x.Id=="explicit.stat_944630113").Minimum!=28 ||
+   tabletMods.Single(x=>x.Id=="explicit.stat_243380454").Minimum!=3 ||
+   tabletOpts.Corrupted!=CorruptedOption.NotCorrupted)
+    throw new Exception("Tablet Exact preset mismatch");
+var tabletExactJson=Trade.Payload(tablet,m.League,tablet.Base,tabletMods,Trade.DefaultStatus,tabletOpts);
+using(var doc=System.Text.Json.JsonDocument.Parse(tabletExactJson))
+{
+    var q=doc.RootElement.GetProperty("query");
+    if(q.GetProperty("filters").GetProperty("misc_filters").GetProperty("filters").GetProperty("corrupted").GetProperty("option").GetString()!="false")
+        throw new Exception("Tablet Exact should filter Not Corrupted");
+    var filters=q.GetProperty("stats")[0].GetProperty("filters").EnumerateArray().ToDictionary(x=>x.GetProperty("id").GetString()!);
+    if(filters.Count!=5 || filters["pseudo.pseudo_number_of_uses_remaining"].GetProperty("value").GetProperty("min").GetInt32()!=10 ||
+       filters["explicit.stat_243380454"].GetProperty("value").GetProperty("min").GetInt32()!=3)
+        throw new Exception("Tablet Exact payload stats mismatch");
+}
+// Advanced tooltip Ctrl+Alt+C + singular 1 use remaining
+var advancedTablet=Request.Parse("""
+Rarity: Rare
+Test Tablet
+Abyss Tablet
+--------
+{ Implicit Modifier }
+Adds Abysses to a Map
+1(1-10) use remaining
+{ Prefix Modifier }
+Map has 32(25-35)% increased number of Rare Monsters
+""")!;
+var advTabletMods=Trade.Match(advancedTablet);
+if(advTabletMods.Count!=2 || advTabletMods.Single(x=>x.IsUsesRemaining).Roll!=1)
+    throw new Exception("Advanced multiline tablet implicit failed");
+// Broad preset relaxes rolls and clears Rare corrupted lock
+Trade.ApplyPreset(tablet,tabletMods,SearchPreset.Broad,tabletOpts);
+if(tabletMods.Count(x=>x.Selected)!=5 || tabletOpts.Corrupted!=CorruptedOption.Any ||
+   tabletMods.Single(x=>x.Id=="explicit.stat_243380454").Minimum!=2 ||
+   tabletMods.Single(x=>x.Id=="pseudo.pseudo_number_of_uses_remaining").Minimum!=8)
+    throw new Exception("Tablet Broad preset mismatch");
+var tabletBroadJson=Trade.Payload(tablet,m.League,tablet.Base,tabletMods,Trade.DefaultStatus,tabletOpts);
+if(tabletBroadJson.Contains("\"corrupted\""))throw new Exception("Broad Rare search should not force corrupted filter");
+
+// Rare gear Quick vs Exact (100% same item) including sockets, implicit and corrupted
+var rareGear=Request.Parse("""
+Rarity: Rare
+Dread Band
+Ruby Ring
+--------
+Sockets: S S
+--------
+Item Level: 82
+--------
++26% to Fire Resistance (implicit)
+--------
++135 to maximum Life
++33 to Strength
++40% to Cold Resistance
++38% to Lightning Resistance
+--------
+Corrupted
+""")!;
+var gearMods=Trade.Match(rareGear);
+var gearOpts=new SearchOptions();
+if(Trade.DefaultPresetFor(rareGear)!=SearchPreset.Quick || Trade.DefaultPresetFor(rareGear,exactRareDefault:true)!=SearchPreset.Exact)
+    throw new Exception("Rare gear default preset");
+Trade.ApplyPreset(rareGear,gearMods,SearchPreset.Quick,gearOpts);
+if(gearMods.Count(x=>x.Selected)!=3 || gearOpts.Corrupted!=CorruptedOption.Any || gearOpts.MatchSockets)
+    throw new Exception("Rare gear Quick preset");
+Trade.ApplyPreset(rareGear,gearMods,SearchPreset.Exact,gearOpts);
+if(gearMods.Count(x=>x.Selected)!=5 || gearMods.Single(x=>x.Id=="explicit.stat_3299347043").Minimum!=135 ||
+   gearOpts.Corrupted!=CorruptedOption.Corrupted || !gearOpts.MatchSockets || gearOpts.MinSockets!=2)
+    throw new Exception("Rare gear Exact preset");
+var gearExactJson=Trade.Payload(rareGear,m.League,rareGear.Base,gearMods,Trade.DefaultStatus,gearOpts);
+if(!gearExactJson.Contains("\"corrupted\":{\"option\":\"true\"}") || !gearExactJson.Contains("\"total_augment_sockets\":{\"min\":2}"))
+    throw new Exception("Rare gear Exact payload missing corrupted or sockets");
+
+// Listing details and age formatting
+var offers=new List<Offer>
+{
+    new(6,"divine","sellerA",80,DateTimeOffset.UtcNow.AddHours(-2),false),
+    new(12,"divine","sellerB",81,DateTimeOffset.UtcNow.AddDays(-1),false),
+    new(15,"divine","sellerC",80,DateTimeOffset.UtcNow.AddMinutes(-15),true)
+};
+var est=Pricing.Estimate("https://www.pathofexile.com/trade2/search/poe2/test/abc",offers,null,totalMatches:42);
+if(est.TotalMatches!=42 || est.Offers.Length!=3 || est.Offers[0].ItemLevel!=80 || !est.Offers[2].Corrupted ||
+   Pricing.FormatAge(offers[0].Indexed)!="2h" || Pricing.FormatAge(offers[1].Indexed)!="1d")
+    throw new Exception("Listing metadata preservation failed");
+Console.WriteLine("TABLET & PRESET PASS");
+
+if(args.Contains("--tablet"))
+{
+    Trade.ApplyPreset(tablet,tabletMods,SearchPreset.Exact,tabletOpts);
+    var p=Trade.Payload(tablet,m.League,tablet.Base,tabletMods,Trade.DefaultStatus,tabletOpts);
+    var live=await Pricing.Compare(m.League,p,
+        Trade.NearbyRollPayload(tablet,tablet.Base,tabletMods,Trade.DefaultStatus,tabletOpts),
+        Trade.PartialRollPayload(tablet,tablet.Base,tabletMods,Trade.DefaultStatus,tabletOpts),m,CancellationToken.None);
+    Console.WriteLine($"Tablet Exact: {live.Matched.Suggestion} | {live.Matched.Detail} | total={live.Matched.TotalMatches}");
+    foreach(var o in live.Matched.Offers)
+        Console.WriteLine($"  {o.Amount} {o.Unit} | iLvl {o.ItemLevel} | {o.Seller} | {Pricing.FormatAge(o.Indexed)}");
+}

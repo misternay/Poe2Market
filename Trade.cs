@@ -5,12 +5,35 @@ using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 namespace Poe2Market;
 
-public sealed class ModFilter(string id,string line,double min)
+public enum SearchPreset
+{
+    Quick,
+    Exact,
+    Broad
+}
+
+public enum CorruptedOption
+{
+    Any,
+    NotCorrupted,
+    Corrupted
+}
+
+public sealed class SearchOptions
+{
+    public CorruptedOption Corrupted = CorruptedOption.Any;
+    public bool MatchSockets;
+    public int MinSockets;
+}
+
+public sealed class ModFilter(string id,string line,double min,double? roll=null)
 {
     public string Id=id, Label=line;
+    public double Roll=roll ?? min;
     public double Minimum=min;
     public bool Selected;
     public bool UsesMaximum => Id=="explicit.stat_2905515354";
+    public bool IsUsesRemaining => Id=="pseudo.pseudo_number_of_uses_remaining";
     public string[] Alternatives=Array.Empty<string>();
     public bool ExactLevel => Id.StartsWith("skill.",StringComparison.Ordinal);
     public string SkillName => Regex.Replace(Label,@"^Grants Skill: Level [\d.]+(?:\([^)]*\))? ","",RegexOptions.IgnoreCase);
@@ -18,9 +41,11 @@ public sealed class ModFilter(string id,string line,double min)
     public bool KeepsVariant => ExactLevel || Legacy || Id=="explicit.stat_1004313259"
         || Id.StartsWith("enchant.",StringComparison.Ordinal)
         || Id.StartsWith("desecrated.",StringComparison.Ordinal)
-        || Id.StartsWith("implicit.",StringComparison.Ordinal) && Minimum==0;
+        || Id.StartsWith("implicit.",StringComparison.Ordinal) && Roll==0;
     public bool IsCharmSlot => Id.StartsWith("implicit.",StringComparison.Ordinal)
         && Label.Contains("Charm Slot",StringComparison.OrdinalIgnoreCase);
+    public bool KeepsExactRoll => UsesMaximum || ExactLevel || IsCharmSlot || Legacy || Roll<=0;
+    public double ScaledMinimum(double scale) => KeepsExactRoll ? Roll : Math.Floor(Roll*scale);
 }
 
 public static class Trade
@@ -55,12 +80,15 @@ public static class Trade
                 implicitBlock=line.StartsWith("{ Implicit Modifier",StringComparison.OrdinalIgnoreCase);
                 continue;
             }
-            if(line.StartsWith("Grants Skill:") || line=="Corrupted" || line.StartsWith('"'))modifierBlock=false;
-            if(implicitBlock && (line.StartsWith("Grants Skill:") || line=="Corrupted"))implicitBlock=false;
+            if(line.StartsWith("Grants Skill:") || line=="Corrupted" || line.StartsWith('"'))
+            {
+                modifierBlock=false;
+                implicitBlock=false;
+            }
+            else if(implicitBlock && line.Contains(':'))implicitBlock=false;
             var tag=Regex.Match(line,@"\s*\((implicit|fractured|crafted|rune|enchant|desecrated)\)$",RegexOptions.IgnoreCase);
             string kind=tag.Success?tag.Groups[1].Value.ToLowerInvariant():"explicit";
             if(!tag.Success && implicitBlock)kind="implicit";
-            implicitBlock=false;
             string clean=tag.Success?line[..tag.Index]:line;
             clean=Regex.Replace(clean,@"(?<=\d)\([+]?\d+(?:\.\d+)?-\d+(?:\.\d+)?\)","");
             clean=clean.Replace(" (augmented)","");
@@ -71,6 +99,18 @@ public static class Trade
             // Negative rolls need an explicit direction before they can be priced safely.
             if(Regex.IsMatch(clean,@"-\d")){if(track)skipped?.Add(line);continue;}
             string normalized=Regex.Replace(clean.Trim().ToLowerInvariant(),@"\s+"," ");
+            if(item.IsTablet)
+            {
+                var usesMatch=Regex.Match(normalized,@"^(?:uses remaining:\s*(\d+)|(\d+)\s+uses?\s+remaining)$");
+                if(usesMatch.Success)
+                {
+                    string numText=usesMatch.Groups[1].Success?usesMatch.Groups[1].Value:usesMatch.Groups[2].Value;
+                    if(double.TryParse(numText,NumberStyles.Float,CultureInfo.InvariantCulture,out double uses) && uses>0
+                        && !result.Any(x=>x.Id=="pseudo.pseudo_number_of_uses_remaining"))
+                        result.Add(new ModFilter("pseudo.pseudo_number_of_uses_remaining",$"{uses:0} uses remaining (Tablets)",uses,uses));
+                    continue;
+                }
+            }
             if(item.Rarity=="Unique" && normalized.StartsWith("grants skill: level ",StringComparison.Ordinal))kind="skill";
             if(!tag.Success && item.Base.EndsWith(" Belt",StringComparison.OrdinalIgnoreCase)
                 && (Regex.IsMatch(normalized,@"^has \d+ charm slots?$") ||
@@ -120,51 +160,138 @@ public static class Trade
                 if(track || id.StartsWith("explicit.stat_264262054|"))skipped?.Add("Repeated: "+line);
                 continue;
             }
-            double minimum=0;
+            double rollValue=0,minimum=0;
             if(!fixedText && rolls.Count==1 && double.TryParse(rolls[0].Value,NumberStyles.Float,CultureInfo.InvariantCulture,out double roll)
                 && double.IsFinite(roll))
+            {
+                rollValue=roll;
                 minimum=item.Rarity=="Unique"?roll:Math.Floor(roll*.85);
+            }
             if(track && !fixedText && rolls.Count>1)skipped?.Add("Rolls not compared: "+line);
             string label=id=="explicit.stat_1004313259"
-                ? $"Allies gain {minimum}% of equipped Armour and Evasion" : line;
-            result.Add(new ModFilter(id,label,minimum){Alternatives=candidates[1..]});
+                ? $"Allies gain {rollValue}% of equipped Armour and Evasion" : line;
+            result.Add(new ModFilter(id,label,minimum,rollValue){Alternatives=candidates[1..]});
         }
         return result;
     }
     private static string StatKey(string kind,string text)=>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(kind+"|"+text))).ToLowerInvariant();
 
-    public static void SelectDefaultMods(Request item,List<ModFilter> mods)
+    public static SearchPreset DefaultPresetFor(Request item,bool exactRareDefault=false)
     {
+        if(item.Rarity=="Unique" || item.IsTablet || exactRareDefault && item.Rarity is ("Rare" or "Magic"))
+            return SearchPreset.Exact;
+        return SearchPreset.Quick;
+    }
+
+    public static void ApplyPreset(Request item,List<ModFilter> mods,SearchPreset preset,SearchOptions? options=null)
+    {
+        bool IsRune(ModFilter mod)=>mod.Id.StartsWith("rune.",StringComparison.Ordinal);
+        bool IsUniqueDefault(ModFilter mod)=>mod.UsesMaximum || mod.Id.StartsWith("implicit.",StringComparison.Ordinal)
+            || mod.KeepsVariant || mod.IsCharmSlot || (mod.Roll>0 && mod.Id.StartsWith("explicit.",StringComparison.Ordinal));
+        if(options!=null)
+            options.MinSockets=item.AugmentSockets;
+
+        if(preset==SearchPreset.Exact)
+        {
+            foreach(var mod in mods)
+            {
+                mod.Minimum=mod.Roll;
+                mod.Selected=item.Rarity=="Unique"?IsUniqueDefault(mod):!IsRune(mod);
+            }
+            if(options!=null)
+            {
+                options.Corrupted=item.Corrupted?CorruptedOption.Corrupted:CorruptedOption.NotCorrupted;
+                options.MatchSockets=item.AugmentSockets>0;
+            }
+            return;
+        }
+
+        if(preset==SearchPreset.Broad)
+        {
+            bool anySelected=mods.Any(m=>m.Selected);
+            foreach(var mod in mods)
+            {
+                mod.Minimum=mod.ScaledMinimum(.85);
+                if(!anySelected)
+                    mod.Selected=item.Rarity=="Unique"?IsUniqueDefault(mod):item.IsTablet && !IsRune(mod);
+            }
+            if(!anySelected && item.Rarity is ("Rare" or "Magic") && !item.IsTablet)
+                SelectTopRareMods(mods);
+            if(options!=null)
+            {
+                options.Corrupted=item.Rarity=="Unique"
+                    ?(item.Corrupted?CorruptedOption.Corrupted:CorruptedOption.NotCorrupted)
+                    :CorruptedOption.Any;
+                options.MatchSockets=item.Rarity=="Unique" && item.AugmentSockets>0;
+            }
+            return;
+        }
+
+        // Quick preset
         if(item.Rarity=="Unique")
         {
             foreach(var mod in mods)
-                mod.Selected=mod.UsesMaximum || mod.Id.StartsWith("implicit.",StringComparison.Ordinal) || mod.KeepsVariant || mod.IsCharmSlot || (mod.Minimum>0 && mod.Id.StartsWith("explicit.",StringComparison.Ordinal));
+            {
+                mod.Minimum=mod.Roll;
+                mod.Selected=IsUniqueDefault(mod);
+            }
+            if(options!=null)
+            {
+                options.Corrupted=item.Corrupted?CorruptedOption.Corrupted:CorruptedOption.NotCorrupted;
+                options.MatchSockets=item.AugmentSockets>0;
+            }
             return;
         }
-        if(item.Rarity is not ("Rare" or "Magic"))return;
-        foreach(var mod in mods.Where(m=>!m.Id.StartsWith("implicit."))
+        foreach(var mod in mods)
+        {
+            mod.Selected=false;
+            mod.Minimum=mod.IsUsesRemaining?mod.Roll:mod.ScaledMinimum(.85);
+        }
+        if(item.Rarity is not ("Rare" or "Magic"))
+        {
+            if(options!=null){options.Corrupted=CorruptedOption.Any;options.MatchSockets=false;}
+            return;
+        }
+        if(item.IsTablet)
+        {
+            foreach(var mod in mods.Where(m=>!IsRune(m)))mod.Selected=true;
+            if(options!=null){options.Corrupted=CorruptedOption.Any;options.MatchSockets=false;}
+            return;
+        }
+        SelectTopRareMods(mods);
+        if(options!=null){options.Corrupted=CorruptedOption.Any;options.MatchSockets=false;}
+    }
+
+    private static void SelectTopRareMods(List<ModFilter> mods)
+    {
+        foreach(var mod in mods.Where(m=>!m.Id.StartsWith("implicit.",StringComparison.Ordinal) && !m.Id.StartsWith("rune.",StringComparison.Ordinal))
             .OrderByDescending(m=>m.Label.Contains("Level of")||m.Label.Contains("maximum Life")||m.Label.Contains("Resistance")).Take(3))
             mod.Selected=true;
     }
 
-    public static string Payload(Request item,string league,string baseType,List<ModFilter> mods,string status=DefaultStatus)
+    public static void SelectDefaultMods(Request item,List<ModFilter> mods)
     {
-        return BuildPayload(item,baseType,mods,status,minimumScale:1);
+        ApplyPreset(item,mods,DefaultPresetFor(item));
     }
 
-    public static string NearbyRollPayload(Request item,string baseType,List<ModFilter> mods,string status)
+    public static string Payload(Request item,string league,string baseType,List<ModFilter> mods,string status=DefaultStatus,SearchOptions? options=null)
     {
-        return BuildPayload(item,baseType,mods,status,minimumScale:.9);
+        return BuildPayload(item,baseType,mods,status,minimumScale:1,options:options);
     }
 
-    public static string PartialRollPayload(Request item,string baseType,List<ModFilter> mods,string status)
+    public static string NearbyRollPayload(Request item,string baseType,List<ModFilter> mods,string status,SearchOptions? options=null)
     {
-        return BuildPayload(item,baseType,mods,status,minimumScale:.9,allowOneLower:true);
+        return BuildPayload(item,baseType,mods,status,minimumScale:.9,options:options);
+    }
+
+    public static string PartialRollPayload(Request item,string baseType,List<ModFilter> mods,string status,SearchOptions? options=null)
+    {
+        return BuildPayload(item,baseType,mods,status,minimumScale:.9,allowOneLower:true,options:options);
     }
 
     private static string BuildPayload(Request item,string baseType,IEnumerable<ModFilter> mods,string status,
-        double minimumScale,bool allowOneLower=false)
+        double minimumScale,bool allowOneLower=false,SearchOptions? options=null)
     {
         var required=new List<object>();
         var thresholds=new List<object>();
@@ -220,9 +347,16 @@ public static class Trade
             ["stats"]=stats,
             ["filters"]=groups
         };
-        if(item.Rarity=="Unique")
+        if(item.Rarity=="Unique") query["name"]=item.Name;
+        if(options!=null)
         {
-            query["name"]=item.Name;
+            if(options.MatchSockets && options.MinSockets>0)
+                groups["equipment_filters"]=new {filters=new {total_augment_sockets=new {min=options.MinSockets}}};
+            if(options.Corrupted!=CorruptedOption.Any)
+                groups["misc_filters"]=new {filters=new {corrupted=new {option=options.Corrupted==CorruptedOption.Corrupted?"true":"false"}}};
+        }
+        else if(item.Rarity=="Unique")
+        {
             int sockets=item.AugmentSockets;
             if(sockets>0)
                 groups["equipment_filters"]=new {filters=new {total_augment_sockets=new {min=sockets}}};
