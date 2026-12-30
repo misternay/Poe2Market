@@ -16,7 +16,7 @@ Open **Settings → Plugins → Add from GitHub** and paste https://github.com/m
 
 ## First price check
 
-1. Download **Poe2Market-v1.6.1.zip** from the release assets and extract it into `GameHelper/Plugins`.
+1. Download **Poe2Market-v1.6.2.zip** from the release assets and extract it into `GameHelper/Plugins`.
 2. Select **Reload all plugins**, enable **Poe2Market** and check your league. League and currency rates are filled automatically via LootValue or poe.ninja.
 3. Hover any item (equipment, Tablet, Unique, Currency or Gem — English, Thai, PT-BR, RU, ES, KO, DE, FR or JA) and press **Ctrl+C**. Hover the floating HUD to pin and adjust modifiers, or click outside / press **Esc** to dismiss.
 
@@ -53,3 +53,5 @@ Searches send league, item type, rarity, Unique name when applicable and selecte
 </details>
 
 [Build from source](docs/BUILD.md) · [Report an issue](https://github.com/misternay/Poe2Market/issues)
+
+Poe2Market code is licensed under MIT. The bundled localization data has separate attribution. [MIT License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)

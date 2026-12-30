@@ -31,27 +31,30 @@ public sealed class TradeRateLimiter
         if(nowMs<=0)nowMs=Environment.TickCount64;
         lock(gate)
         {
-            long ready=ReadyAtLocked(nowMs);
-            return ready<=nowMs?0:(int)Math.Ceiling((ready-nowMs)/1000.0);
+            return WaitSecondsLocked(nowMs);
         }
     }
 
-    public bool IsRefused(long nowMs=0)
+    public bool TryReserveRequest(out int waitSeconds, out bool serverBlocked, long nowMs = 0)
     {
-        if(nowMs<=0)nowMs=Environment.TickCount64;
-        lock(gate)return blockedUntil>nowMs;
-    }
-
-    public void RecordSent(long nowMs=0)
-    {
-        if(nowMs<=0)nowMs=Environment.TickCount64;
-        lock(gate)
+        if (nowMs <= 0) nowMs = Environment.TickCount64;
+        lock (gate)
         {
+            waitSeconds = WaitSecondsLocked(nowMs);
+            serverBlocked = blockedUntil > nowMs;
+            if (waitSeconds > 0) return false;
+
             sent.Enqueue(nowMs);
-            long longest=0;
-            foreach(var w in windows)if(w.LengthMs>longest)longest=w.LengthMs;
-            while(sent.Count>0 && sent.Peek()+longest<=nowMs)sent.Dequeue();
+            long longest = windows.Count == 0 ? 0 : windows.Max(window => window.LengthMs);
+            while (sent.Count > 0 && sent.Peek() + longest <= nowMs) sent.Dequeue();
+            return true;
         }
+    }
+
+    private int WaitSecondsLocked(long nowMs)
+    {
+        long ready = ReadyAtLocked(nowMs);
+        return ready <= nowMs ? 0 : (int)Math.Ceiling((ready - nowMs) / 1000.0);
     }
 
     public void Block(int seconds,long nowMs=0)

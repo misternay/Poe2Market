@@ -344,7 +344,11 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
     }
     private CancellationTokenSource? cancel;
     private Task<PriceComparison>? pending;
-    private volatile PriceResult? interimResult;
+    private sealed class PriceProgress
+    {
+        public volatile PriceResult? Matched;
+    }
+    private PriceProgress? pendingProgress;
     private PriceResult? result;
     private PriceComparison? comparison;
     private bool filtersDirty;
@@ -352,7 +356,7 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
     private void Invalidate()
     {
         cancel?.Cancel();cancel?.Dispose();cancel=null;
-        pending=null;interimResult=null;result=null;comparison=null;warning="";
+        pending=null;pendingProgress=null;result=null;comparison=null;warning="";
         filtersDirty=item!=null;
     }
     public override void OnDisable(){ResetQuick();Invalidate();window=false;item=null;mods.Clear();uniqueCandidates.Clear();}
@@ -406,24 +410,22 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
         cancel=new CancellationTokenSource();
         var token=cancel.Token;
         var rates=EffectiveRates();
+        var progress = new PriceProgress();
+        pendingProgress = progress;
         Report("searching");
-        pending=Task.Run(()=>Pricing.Compare(region,payload,nearby,partialRolls,rates,token,matched=>
-        {
-            if(!token.IsCancellationRequested)interimResult=matched;
-        }),token);
+        pending = Task.Run(() => Pricing.Compare(region, payload, nearby, partialRolls, rates, token,
+            matched => progress.Matched = matched), token);
     }
     private void PollPrice()
     {
         if(item==null)return;
-        if(pending!=null)
-        {
-            var interim=interimResult;
-            if(interim!=null && result==null)result=interim;
-        }
+        if (pendingProgress != null) result ??= pendingProgress.Matched;
         if(pending is { IsCompleted:true } t)
         {
             pending=null;
-            interimResult=null;
+            pendingProgress = null;
+            cancel?.Dispose();
+            cancel = null;
             if(t.IsCompletedSuccessfully)
             {
                 comparison=t.Result;

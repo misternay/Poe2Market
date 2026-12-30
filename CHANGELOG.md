@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.2
+
+- Prevent overlapping searches from reserving the same Trade request capacity.
+- Keep partial quotes tied to the item that triggered the search, including when the overlay is dismissed or reused.
+- Run the offline tests before packaging and include the MIT license and third-party notices.
+
 ## 1.6.1
 
 Fixed HTTP 400 (`Query is too complex`) errors on unauthenticated PoE2 Trade searches for broad 1–2 mod Magic/Rare items:

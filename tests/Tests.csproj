@@ -4,6 +4,7 @@
   <EmbeddedResource Include="../base-types.txt" LogicalName="bases.txt" />
   <EmbeddedResource Include="../stat-index.json" LogicalName="stats.json" />
   <EmbeddedResource Include="../lang-packs.json.gz" LogicalName="lang-packs.json.gz" />
+  <None Update="fixtures/price-cache.json" CopyToOutputDirectory="PreserveNewest" />
   <Compile Include="../RateLimiter.cs" />
   <Compile Include="../Localization.cs" />
   <Compile Include="../Trends.cs" />

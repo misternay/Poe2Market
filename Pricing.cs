@@ -54,12 +54,11 @@ public static class Pricing
 
     private static async Task<JsonDocument> Send(string path,string? body,TradeRateLimiter limiter,CancellationToken cancel)
     {
-        int wait=limiter.WaitSeconds();
-        if(wait>0)
-            throw new InvalidOperationException(limiter.IsRefused()
+        cancel.ThrowIfCancellationRequested();
+        if (!limiter.TryReserveRequest(out int wait, out bool serverBlocked))
+            throw new InvalidOperationException(serverBlocked
                 ? $"Trade rate limit. Try again in {wait}s."
                 : $"Pacing Trade requests. Ready in {wait}s.");
-        limiter.RecordSent();
         using var req=new HttpRequestMessage(body==null?HttpMethod.Get:HttpMethod.Post,Site+"/api/trade2/"+path);
         if(body!=null)req.Content=new StringContent(body,Encoding.UTF8,"application/json");
         using var response=await Client.SendAsync(req,cancel).ConfigureAwait(false);
@@ -86,7 +85,7 @@ public static class Pricing
                         errMsg=(mProp.GetString()??"").Split('\n')[0].Trim();
                 }
             }
-            catch(Exception){}
+            catch (JsonException) { }
             string display=errCode==2
                 ? "Query too complex for guest Trade API. Try fewer filters, or click Trade to search while logged in."
                 : !string.IsNullOrEmpty(errMsg)

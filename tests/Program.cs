@@ -1,5 +1,8 @@
 using Poe2Market;
-var m=Market.Read(Path.Combine(File.ReadAllText("gamehelper.txt").Trim(),"Plugins","LootValue","price_cache.json"));
+var cachePath = args.Length == 0
+    ? Path.Combine(AppContext.BaseDirectory, "fixtures", "price-cache.json")
+    : Path.Combine(File.ReadAllText("gamehelper.txt").Trim(), "Plugins", "LootValue", "price_cache.json");
+var m = Market.Read(cachePath);
 var copy=Request.Parse("Item Class: Stackable Currency\r\nRarity: Currency\r\nDivine Orb\r\n--------\r\nStack Size: 8/10");
 if(copy?.Quantity!=8 || m.Quotes[Market.Key(copy.Name)].Chaos!=m.Divine)throw new Exception("stack");
 if(Request.Parse("not a PoE item")!=null) throw new Exception("clipboard");
@@ -414,10 +417,21 @@ Console.WriteLine("TABLET & PRESET PASS");
 // 1. RateLimiter proactive pacing & header parsing
 var limiter=new TradeRateLimiter((5,10),(15,60));
 long t0=100_000;
-for(int i=0;i<3;i++)limiter.RecordSent(t0+i*100);
+for (int i = 0; i < 3; i++)
+    if (!limiter.TryReserveRequest(out _, out _, t0 + i * 100))
+        throw new Exception("RateLimiter rejected a request within budget");
 if(limiter.WaitSeconds(t0+300)<=0)throw new Exception("RateLimiter should pace at 65% of 5/10s window");
 limiter.Block(12,t0+300);
-if(!limiter.IsRefused(t0+500) || limiter.WaitSeconds(t0+500)<11)throw new Exception("RateLimiter block duration failed");
+if (limiter.TryReserveRequest(out int wait, out bool serverBlocked, t0 + 500) || !serverBlocked || wait < 11)
+    throw new Exception("RateLimiter block duration failed");
+var concurrentLimiter = new TradeRateLimiter((5, 10), (15, 60));
+int reserved = 0;
+Parallel.For(0, 32, _ =>
+{
+    if (concurrentLimiter.TryReserveRequest(out int _, out bool _, t0))
+        Interlocked.Increment(ref reserved);
+});
+if (reserved != 3) throw new Exception($"Concurrent requests reserved {reserved} slots instead of 3");
 
 // 2. Weapon DPS (20% quality normalized) + PropertyFilter + Base preset + Currency/Age filters
 var weapon=Request.Parse("""
@@ -493,7 +507,7 @@ if(thaiItem.Language!="th" || thaiItem.Rarity!="Rare" || thaiItem.ItemLevel!=81 
     throw new Exception($"Thai item parse failed: lang={thaiItem.Language} rarity={thaiItem.Rarity} ilvl={thaiItem.ItemLevel} corr={thaiItem.Corrupted}");
 
 // 5. Unidentified Unique single-base candidate resolution
-var unidCandidates=Trends.GetUniqueCandidates(m,m.League,"Utility Belt");
+var unidCandidates=Trends.GetUniqueCandidates(m,"","Utility Belt");
 if(!unidCandidates.Any(c=>c.Name=="Mageblood"))throw new Exception("Unidentified Unique candidate lookup failed");
 
 // 6. Catalyst Quality scaling on Ctrl+Alt+C advanced tooltip (+40% Minion Modifiers: 44 -> 61, 6 -> 8)

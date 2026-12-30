@@ -14,9 +14,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - name: Prepare GameHelper build references
         env:
           SDK_URL: https://github.com/Gordin/GameHelper2/releases/download/v3.1.0/GameHelper2_v3.1.0.zip
@@ -31,8 +28,10 @@ jobs:
         run: |
           dotnet build Poe2Market.csproj -c Release -p:SkipInstall=true
           if ($LASTEXITCODE) { throw 'Build failed' }
+          dotnet run --project tests/Tests.csproj -c Release
+          if ($LASTEXITCODE) { throw 'Market tests failed' }
           New-Item -ItemType Directory -Path releases, staging/Poe2Market -Force
-          Copy-Item bin/Release/net10.0-windows/Poe2Market.dll,plugin.json,README.md,README.th.md,THIRD_PARTY_NOTICES.txt staging/Poe2Market
+          Copy-Item bin/Release/net10.0-windows/Poe2Market.dll,plugin.json,README.md,README.th.md,LICENSE,THIRD_PARTY_NOTICES.txt staging/Poe2Market
           Compress-Archive staging/Poe2Market releases/Poe2Market.zip
       - name: Publish versioned ZIP
         env:

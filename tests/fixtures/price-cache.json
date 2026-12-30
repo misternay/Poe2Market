@@ -1,0 +1,22 @@
+{
+  "League": "Conquerors of Wraeclast",
+  "LastFetchUtc": "2026-12-11T00:00:00Z",
+  "ChaosPerDivine": 15,
+  "ChaosPerExalted": 0.05,
+  "PathBasenameToItemName": {
+    "divineorb": "Divine Orb",
+    "exaltedorb": "Exalted Orb",
+    "chaosorb": "Chaos Orb"
+  },
+  "UniqueListings": {
+    "mageblood": [{ "Name": "Mageblood", "BaseType": "Utility Belt" }],
+    "irongrasp": [{ "Name": "Irongrasp", "BaseType": "Vagabond Armour" }]
+  },
+  "FlatPricesChaos": {
+    "divineorb": 15,
+    "exaltedorb": 0.05,
+    "chaosorb": 1,
+    "mageblood": 7500,
+    "irongrasp": 5
+  }
+}
