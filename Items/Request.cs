@@ -1,10 +1,8 @@
 using System.Globalization;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Poe2Market;
 
-public record Quote(string Key,string Name,string Base,double Chaos,bool Unique);
 public record Request(string Name,string Base,int Quantity,string Rarity,string[] Mods,string ItemClass="",string Language="en")
 {
     public int AugmentSockets => Mods.FirstOrDefault(l=>l.StartsWith("Sockets:",StringComparison.OrdinalIgnoreCase))
@@ -93,20 +91,42 @@ public record Request(string Name,string Base,int Quantity,string Rarity,string[
         return sum;
     }
 
-    private static readonly Lazy<HashSet<string>> Bases=new(()=>
+    private static readonly Lazy<(HashSet<string> Names, int MaxWords)> Bases = new(() =>
     {
-        using var reader=new StreamReader(typeof(Request).Assembly.GetManifestResourceStream("bases.txt")!);
-        return new HashSet<string>(reader.ReadToEnd().Split('\n',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries),StringComparer.OrdinalIgnoreCase);
+        using var reader = new StreamReader(typeof(Request).Assembly.GetManifestResourceStream("bases.txt")!);
+        var names = reader.ReadToEnd().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        int maxWords = names.Length == 0 ? 0 : names.Max(name => name.Count(c => c == ' ') + 1);
+        return (new HashSet<string>(names, StringComparer.OrdinalIgnoreCase), maxWords);
     });
     public static string ResolveBase(string name,string itemClass="")
     {
-        var words=Regex.Split(name.Trim(),@"\s+");
-        if(words.Length>40)return "";
+        string normalized = Regex.Replace(name.Trim(), @"\s+", " ");
+        if (normalized.Length == 0) return "";
+
+        // Bound the search and keep word offsets so candidates can be read without allocating strings.
+        Span<int> wordStarts = stackalloc int[40];
+        wordStarts[0] = 0;
+        int wordCount = 1;
+        for (int i = 0; i < normalized.Length; i++)
+        {
+            if (normalized[i] != ' ') continue;
+            if (wordCount == wordStarts.Length) return "";
+            wordStarts[wordCount++] = i + 1;
+        }
+
+        var (bases, maxWords) = Bases.Value;
+        var lookup = bases.GetAlternateLookup<ReadOnlySpan<char>>();
+        bool ringsOnly = itemClass.Equals("Rings", StringComparison.OrdinalIgnoreCase);
         // Longest whole-word match keeps multiword bases intact, including names with "of".
-        for(int n=words.Length;n>0;n--)
-            for(int i=0;i+n<=words.Length;i++)
-                if(Bases.Value.TryGetValue(string.Join(" ",words,i,n),out var found)
-                    && (!itemClass.Equals("Rings",StringComparison.OrdinalIgnoreCase) || found.EndsWith(" Ring",StringComparison.OrdinalIgnoreCase)))return found;
+        for (int length = Math.Min(wordCount, maxWords); length > 0; length--)
+        for (int first = 0; first + length <= wordCount; first++)
+        {
+            int next = first + length;
+            int end = next == wordCount ? normalized.Length : wordStarts[next] - 1;
+            var candidate = normalized.AsSpan(wordStarts[first], end - wordStarts[first]);
+            if (lookup.TryGetValue(candidate, out var found) &&
+                (!ringsOnly || found.EndsWith(" Ring", StringComparison.OrdinalIgnoreCase))) return found;
+        }
         return "";
     }
     public static Request? Parse(string text)
@@ -137,66 +157,4 @@ public record Request(string Name,string Base,int Quantity,string Rarity,string[
         }
         return new(name,basis,qty,rarity,mods,itemClass,language);
     }
-}
-
-public sealed class Market
-{
-    public static string Key(string name)=>Regex.Replace(name.ToLowerInvariant(),"[^a-z0-9]","");
-    public string League {get;set;}="";
-    public DateTimeOffset Updated {get;set;}
-    public double Divine {get;set;}
-    public double Exalted {get;set;}
-    public Dictionary<string,Quote> Quotes {get;}=new();
-    public Dictionary<string,string> ArtBasenameToName {get;}=new(StringComparer.OrdinalIgnoreCase);
-    public Dictionary<string,List<(string Name,double Chaos)>> BaseToUniques {get;}=new(StringComparer.OrdinalIgnoreCase);
-
-    public static Market Read(string file)
-    {
-        using var doc=JsonDocument.Parse(File.ReadAllBytes(file));
-        var root=doc.RootElement;
-        var market=new Market {League=root.GetProperty("League").GetString()??"Unknown",
-            Updated=root.GetProperty("LastFetchUtc").GetDateTimeOffset(),
-            Divine=root.GetProperty("ChaosPerDivine").GetDouble(),Exalted=root.GetProperty("ChaosPerExalted").GetDouble()};
-        var names=new Dictionary<string,string>();
-        foreach(var e in root.GetProperty("PathBasenameToItemName").EnumerateObject())
-            if(e.Value.GetString() is string name)
-            {
-                names[Key(name)]=name;
-                market.ArtBasenameToName[e.Name]=name;
-            }
-        var unique=new Dictionary<string,(string Name,string Base)>();
-        foreach(var e in root.GetProperty("UniqueListings").EnumerateObject())
-            if(e.Value.GetArrayLength()>0)
-            {
-                var row=e.Value[0];
-                unique[e.Name]=(row.GetProperty("Name").GetString()??e.Name,row.GetProperty("BaseType").GetString()??"");
-            }
-        foreach(var e in root.GetProperty("FlatPricesChaos").EnumerateObject())
-        {
-            if(!e.Value.TryGetDouble(out double price)|| !double.IsFinite(price)||price<=0) continue;
-            bool known=unique.TryGetValue(e.Name,out var listing);
-            string resolvedName=known?listing.Name:names.GetValueOrDefault(e.Name,e.Name);
-            string resolvedBase=known?listing.Base:"";
-            market.Quotes[e.Name]=new(e.Name,resolvedName,resolvedBase,price,known);
-            if(known && resolvedBase!="")
-            {
-                if(!market.BaseToUniques.TryGetValue(resolvedBase,out var list))
-                    market.BaseToUniques[resolvedBase]=list=new();
-                if(!list.Any(u=>u.Name.Equals(resolvedName,StringComparison.OrdinalIgnoreCase)))
-                    list.Add((resolvedName,price));
-            }
-        }
-        foreach(var list in market.BaseToUniques.Values)
-            list.Sort((a,b)=>b.Chaos.CompareTo(a.Chaos));
-        return market;
-    }
-    public IEnumerable<Quote> Search(string input)
-    {
-        string key=Key(input);
-        if(key.Length==0) return Array.Empty<Quote>();
-        return Quotes.Values.Where(q=>q.Key.Contains(key)).OrderBy(q=>q.Key==key?0:q.Key.StartsWith(key)?1:2)
-            .ThenBy(q=>q.Name.Length).Take(8);
-    }
-    public string Convert(double chaos)=> $"{chaos:0.####} c  |  "+(Divine>0?$"{chaos/Divine:0.####} div":"-- div")
-        +"  |  "+(Exalted>0?$"{chaos/Exalted:0.##} ex":"-- ex");
 }

@@ -51,6 +51,12 @@ if(magic.Base!="Ruby Ring" || Trade.Match(magic).Count!=2)throw new Exception("m
 if(Request.ResolveBase("Sapping Gargantuan Life Flask of the Ample")!="Gargantuan Life Flask")throw new Exception("flask");
 if(Request.ResolveBase("Mysterious Ruby Ringlet of the Bear","Rings")!="")throw new Exception("partial word");
 if(Request.ResolveBase("Glowing Sapphire of the Fox")!="Sapphire")throw new Exception("jewel");
+var longRing = string.Join(" ", Enumerable.Repeat("unknown", 18)) + " Ruby Ring "
+    + string.Join(" ", Enumerable.Repeat("other", 20));
+if (Request.ResolveBase(longRing, "Rings") != "Ruby Ring" || Request.ResolveBase(longRing + " extra", "Rings") != "")
+    throw new Exception("Base resolution must find a whole-word match at the 40-word limit");
+if (Request.ResolveBase("  Vigorous\tRuby\u00a0Ring   of the Bear  ", "Rings") != "Ruby Ring")
+    throw new Exception("Base resolution must normalize whitespace between words");
 if(args.Contains("--magic")){
  var selected=Trade.Match(magic);
  foreach(var f in selected)f.Selected=true;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.3
+
+- Split clipboard input, item parsing, Trade queries, pricing and the overlay into separate folders.
+- Reduce allocations when matching item base types while preserving the existing matches.
+
 ## 1.6.2
 
 - Prevent overlapping searches from reserving the same Trade request capacity.
