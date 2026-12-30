@@ -411,6 +411,121 @@ if(est.TotalMatches!=42 || est.Offers.Length!=3 || est.Offers[0].ItemLevel!=80 |
     throw new Exception("Listing metadata preservation failed");
 Console.WriteLine("TABLET & PRESET PASS");
 
+// 1. RateLimiter proactive pacing & header parsing
+var limiter=new TradeRateLimiter((5,10),(15,60));
+long t0=100_000;
+for(int i=0;i<3;i++)limiter.RecordSent(t0+i*100);
+if(limiter.WaitSeconds(t0+300)<=0)throw new Exception("RateLimiter should pace at 65% of 5/10s window");
+limiter.Block(12,t0+300);
+if(!limiter.IsRefused(t0+500) || limiter.WaitSeconds(t0+500)<11)throw new Exception("RateLimiter block duration failed");
+
+// 2. Weapon DPS (20% quality normalized) + PropertyFilter + Base preset + Currency/Age filters
+var weapon=Request.Parse("""
+Item Class: Bows
+Rarity: Rare
+Storm Song
+Dualstring Bow
+--------
+Quality: +10% (augmented)
+Physical Damage: 110-220 (augmented)
+Elemental Damage: 40-80 (augmented)
+Critical Hit Chance: 6.50%
+Attacks per Second: 1.50
+--------
+Sockets: S S
+--------
+Item Level: 82
+--------
+{ Prefix Modifier "Flaring" (Tier: 1) }
+140(120-160)% increased Physical Damage
+{ Suffix Modifier "of the Tempest" (Tier: 2) }
++36(30-40)% to Lightning Resistance
+{ Suffix Modifier "of the Furnace" (Tier: 1) }
++42(36-45)% to Fire Resistance
+""")!;
+if(weapon.Quality!=10 || Math.Abs(weapon.PhysicalDamage-165)>0.1 || Math.Abs(weapon.TotalDps-337.5)>0.5)
+    throw new Exception($"Weapon parse mismatch: q={weapon.Quality} phys={weapon.PhysicalDamage} dps={weapon.TotalDps}");
+var wProps=Trade.BuildProperties(weapon);
+if(!wProps.Any(p=>p.Field=="dps" && p.Value>350) || !wProps.Any(p=>p.Field=="ilvl" && p.Value==82))
+    throw new Exception("Weapon Q20 normalized properties missing");
+var wMods=Trade.Match(weapon);
+// Check Tier (P1/S2/S1), Roll% (50%, 60%, 67%), and Pseudo Total Elemental Resistance (78%)
+var pseudoRes=wMods.FirstOrDefault(x=>x.Id=="pseudo.pseudo_total_elemental_resistance");
+if(pseudoRes==null || pseudoRes.Roll!=78)throw new Exception("Pseudo total elemental resistance missing");
+var fireMod=wMods.First(x=>x.Label.Contains("Fire Resistance"));
+if(fireMod.Affix!='S' || fireMod.Tier!=1 || fireMod.RollPercent!=67)
+    throw new Exception($"Tier/Roll% mismatch: {fireMod.Affix}{fireMod.Tier} {fireMod.RollPercent}%");
+
+var wOpts=new SearchOptions {Properties=wProps,Currency="divine",ListedWithin="3days"};
+Trade.ApplyPreset(weapon,wMods,SearchPreset.Base,wOpts);
+if(wMods.Any(x=>x.Selected) || !wProps.Single(p=>p.Field=="ilvl").Selected || wOpts.Corrupted!=CorruptedOption.NotCorrupted)
+    throw new Exception("Base preset mismatch");
+var baseJson=Trade.Payload(weapon,m.League,weapon.Base,wMods,Trade.DefaultStatus,wOpts);
+if(!baseJson.Contains("\"ilvl\":{\"min\":82}") || !baseJson.Contains("\"price\":{\"option\":\"divine\"}") || !baseJson.Contains("\"indexed\":{\"option\":\"3days\"}"))
+    throw new Exception("Base / currency / age payload filters missing: "+baseJson);
+
+// 3. poe.ninja overview parser (Currency + Unique sparkline)
+using(var doc=System.Text.Json.JsonDocument.Parse("""
+{"core":{"rates":{"chaos":16.5,"exalted":370}},"items":[{"id":"alch","name":"Orb of Alchemy","image":"https://web.poecdn.com/test.png"}],"lines":[{"id":"alch","primaryValue":0.003,"sparkline":{"totalChange":-12.5,"data":"0 -5 -12.5"}}]}
+"""))
+{
+    var parsedTrends=new List<TrendInfo>();
+    if(!Trends.ParseOverview(doc.RootElement,parsedTrends,out double cpd,out double epd) || parsedTrends.Count!=1 ||
+       parsedTrends[0].Name!="Orb of Alchemy" || parsedTrends[0].Points.Length!=3 || Math.Abs(cpd-16.5)>0.01)
+        throw new Exception("Trends.ParseOverview failed");
+}
+
+// 4. Multi-language Thai clipboard normalization -> English -> Trade.Match
+var thaiCopy="""
+ชนิดไอเทม: แหวน
+ความหายาก: แรร์
+วงแหวนทดสอบ
+Ruby Ring
+--------
+เลเวลไอเทม: 81
+--------
++135 พลังชีวิตสูงสุด
+มีมลทิน
+""";
+if(!Localization.LooksLikeItemText(thaiCopy))throw new Exception("Thai item detection failed");
+var thaiItem=Request.Parse(thaiCopy)!;
+if(thaiItem.Language!="th" || thaiItem.Rarity!="Rare" || thaiItem.ItemLevel!=81 || !thaiItem.Corrupted)
+    throw new Exception($"Thai item parse failed: lang={thaiItem.Language} rarity={thaiItem.Rarity} ilvl={thaiItem.ItemLevel} corr={thaiItem.Corrupted}");
+
+// 5. Unidentified Unique single-base candidate resolution
+var unidCandidates=Trends.GetUniqueCandidates(m,m.League,"Utility Belt");
+if(!unidCandidates.Any(c=>c.Name=="Mageblood"))throw new Exception("Unidentified Unique candidate lookup failed");
+
+// 6. Catalyst Quality scaling on Ctrl+Alt+C advanced tooltip (+40% Minion Modifiers: 44 -> 61, 6 -> 8)
+var catalystRing=Request.Parse("""
+Item Class: Rings
+Rarity: Rare
+Foe Coil
+Prismatic Ring
+--------
+Quality (Minion Modifiers): +40% (augmented)
+--------
+Item Level: 81
+--------
+{ Suffix Modifier "of Direction" (Tier: 1) — Attack, Caster, Speed, Minion }
+Minions have 6(5-6)% increased Attack and Cast Speed
+{ Suffix Modifier "of Lacinating" (Tier: 1) — Critical, Minion }
+Minions have 44(37-44)% increased Critical Hit Chance
+{ Prefix Modifier "Amanamu's" (Tier: 1) — Damage, Minion }
+Minions deal 24(15-25)% increased Damage if you've Hit Recently
+""")!;
+var (catTag,catAmt)=catalystRing.CatalystQuality;
+if(catTag!="Minion" || catAmt!=40)throw new Exception($"Catalyst parse failed: {catTag} {catAmt}");
+var catMods=Trade.Match(catalystRing);
+var critMod=catMods.Single(x=>x.Id=="explicit.stat_491450213");
+var spdMod=catMods.Single(x=>x.Id=="explicit.stat_3091578504");
+if(critMod.Roll!=61 || critMod.RollPercent!=100 || spdMod.Roll!=8)
+    throw new Exception($"Catalyst scaling failed: crit={critMod.Roll} ({critMod.RollPercent}%), spd={spdMod.Roll}");
+Trade.ApplyPreset(catalystRing,catMods,SearchPreset.Exact);
+if(critMod.Minimum!=61 || spdMod.Minimum!=8)throw new Exception("Catalyst Exact minimum mismatch");
+
+Console.WriteLine("V1.6 FULL SUITE PASS");
+
 if(args.Contains("--tablet"))
 {
     Trade.ApplyPreset(tablet,tabletMods,SearchPreset.Exact,tabletOpts);

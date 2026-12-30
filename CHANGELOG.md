@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.0
+
+Major PoE2 HUD redesign and pricing engine upgrade:
+
+- **PoE2 HUD Price-First Layout:** Hero price and 7-day trend card now sit directly beneath the rarity header banner for instant scanning, paired with clickable modifier strips (glowing left indicator bar + subtle roll-% quality meter), ornamental antique-gold dividers, and a compact single-row action toolbar.
+- **Equipment Stats (Q20 Normalized), Pseudo-Totals & Base Mode:** Parses weapon DPS (Total/Phys/Ele DPS, APS, Crit) and defences (Armour, Evasion, ES, Ward, Block, Spirit) normalized to 20% quality, adds combined `[SUM]` pseudo-totals (Total Elemental Resistance, Total Attributes, Total maximum Life) for Rare items, and adds a 4th **Base** preset for crafting bases.
+- **Hover Listing Tooltip & Filters:** Hover any row in the Listings table to inspect the listed item's full implicit, explicit, fractured, enchant, desecrated and rune modifiers (zero extra API calls). Added Currency (`Any / Ex-Div / Chaos / Exalted / Divine`) and Listed Age (`1d / 3d / 1w / 2w`) filters.
+- **poe.ninja Economy, 7-Day Sparkline & Currency/Gems:** Background 60-minute `poe.ninja` economy integration supplies auto-detected league, fallback Divine/Chaos/Exalted conversion rates without requiring LootValue, area-filled 7-day price trend sparklines, and instant Currency/Fragment/Essence/Rune/Soul Core/Gem pricing with stack totals.
+- **Smart `X-Rate-Limit-*` Pacing:** Reads PoE2 Trade rate-limit headers across 10s/1m/5m/6h windows and displays a live countdown to help avoid 30-minute IP timeouts.
+- **Tier & Roll% Badges, Catalyst Fix & Auto-Focus Restore:** Shows `[P1 92%]` / `[S1 100%]` badges from `Ctrl+Alt+C`, automatically scales pre-catalyst `Ctrl+Alt+C` rolls (e.g. `Quality (Minion Modifiers): +40%`) to match PoE2 Trade values, sends `Ctrl+Alt+C` with clipboard restore on custom hotkeys, and automatically returns focus to PoE2 after clicking overlay controls so the next `Ctrl+C` works on the first press.
+- **Real Item Icons, Unidentified Uniques & 9 Languages:** Caches official PoE CDN / poe.ninja item icons locally (toggleable in settings), identifies unidentified Uniques via art or single-unique base (with clickable candidates for multi-unique bases), and supports English, Thai, Portuguese (BR), Russian, Spanish, Korean, German, French and Japanese tooltips.
+
+Update through GameHelper 3.1.0+ under Settings > Plugins > Check for updates, or extract Poe2Market-v1.6.0.zip into Plugins/.
+
 ## 1.5.8
 
 Redesigned the floating price check overlay with interactive modifier filters, one-click **Quick / Exact (100%) / Broad (-15%)** presets, Corrupted and Socket toggles, direct **Trade** link opening, and a live listings table showing price, item level, seller and listing age.

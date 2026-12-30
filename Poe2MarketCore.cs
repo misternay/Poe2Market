@@ -13,12 +13,15 @@ public sealed class MarketSettings : IPSettings
     public int Modifiers { get; set; } = 1;
     public string TradeStatus { get; set; } = Trade.DefaultStatus;
     public bool ExactRareDefault { get; set; }
+    public bool RestoreClipboard { get; set; } = true;
+    public bool ShowIcons { get; set; } = true;
 }
 
 public sealed partial class Poe2MarketCore : PCore<MarketSettings>
 {
     private static readonly string VersionLabel=typeof(Poe2MarketCore).Assembly.GetName().Version!.ToString(3);
     private Market? market;
+    private IconCache? iconCache;
     private Request? item;
     private string cache="", league="", baseType="", warning="";
     private bool window;
@@ -26,8 +29,11 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
     private bool held,armed,visible,leftMouseHeld,escHeld;
     private long copyReleaseDeadline;
     private nint copyWindow,lastGameWindow;
+    private string? savedClipboard;
     private List<ModFilter> mods=new();
     private readonly List<string> skipped=new();
+    private List<UniqueCandidate> uniqueCandidates=new();
+    private string identifiedNote="";
     private SearchOptions searchOptions=new();
     private SearchPreset? activePreset;
     private static readonly string[] ModifierNames=
@@ -39,7 +45,7 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
     private string TradeStatusName=>Trade.StatusOptions.First(option=>option.Value==preferences.TradeStatus).Label;
     private string SettingsPath=>Path.Combine(DllDirectory,"config","settings.json");
     private uint sequence,pendingClipboardSeq;
-    private long until,readUntil,pendingClipboardUntil,searchStartedAt,lastCacheCheck;
+    private long until,readUntil,pendingClipboardUntil,searchStartedAt,lastCacheCheck,nextFocusRestore;
     private DateTime lastCacheWrite;
     private int cacheLoading;
     private readonly object reportLock=new();
@@ -89,15 +95,25 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
         GetWindowThreadProcessId(GetForegroundWindow(),out uint owner);
         return owner==Environment.ProcessId;
     }
-    private static bool CopyItem()
+    private static bool CopyItem(bool advanced)
     {
         static Input Key(ushort key,uint flags=0)=>new()
         {
             Type=1,
             Data=new InputData {Keyboard=new KeyboardInput {Key=key,Flags=flags}}
         };
-        Input[] keys=[Key(0x11),Key(0x43),Key(0x43,2),Key(0x11,2)];
+        Input[] keys=advanced
+            ? [Key(0x11),Key(0x12),Key(0x43),Key(0x43,2),Key(0x12,2),Key(0x11,2)]
+            : [Key(0x11),Key(0x43),Key(0x43,2),Key(0x11,2)];
         return SendInput((uint)keys.Length,keys,Marshal.SizeOf<Input>())==keys.Length;
+    }
+    private void RestoreGameFocusIfIdle(long now)
+    {
+        if(window || Core.IsSettingsMenuOpen || lastGameWindow==0 || now<nextFocusRestore)return;
+        if(!OverlayFocused())return;
+        if(Down(0x01) || Down(0x02) || quickComboOpen || ImGui.GetIO().WantTextInput || ImGui.IsAnyItemActive())return;
+        nextFocusRestore=now+150;
+        SetForegroundWindow(lastGameWindow);
     }
     private void CloseQuick(bool restoreGame)
     {
@@ -107,7 +123,7 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
         quickHasRect=false;
         quickHovered=false;
         quickComboOpen=false;
-        if(restoreGame && OverlayFocused() && lastGameWindow!=0)
+        if(restoreGame && !window && !Core.IsSettingsMenuOpen && OverlayFocused() && lastGameWindow!=0)
             SetForegroundWindow(lastGameWindow);
     }
     private void ResetQuick()
@@ -117,6 +133,7 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
         held=HotkeyDown();
         copyReleaseDeadline=0;
         pendingClipboardSeq=0;
+        savedClipboard=null;
         leftMouseHeld=Down(0x01);
         escHeld=Down(0x1B);
         sequence=GetClipboardSequenceNumber();
@@ -164,14 +181,19 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
                 copyReleaseDeadline=0;
                 if(copyWindow!=0 && GetForegroundWindow()==copyWindow && Core.Process.Foreground)
                 {
+                    if(preferences.RestoreClipboard)
+                    {
+                        try{savedClipboard=ImGui.GetClipboardText();}
+                        catch{savedClipboard=null;}
+                    }
                     sequence=current;
-                    armed=CopyItem();
+                    armed=CopyItem(advanced:true);
                     readUntil=now+1200;
-                    if(!armed)Report("could not send copy hotkey");
+                    if(!armed){savedClipboard=null;Report("could not send copy hotkey");}
                 }
             }
         }
-        if(now>readUntil)armed=false;
+        if(now>readUntil){armed=false;savedClipboard=null;}
 
         // In native Ctrl+C mode, watch clipboard sequence directly while PoE2 is focused
         // so fast taps and Ctrl+Alt+C copies are never missed between frames.
@@ -197,8 +219,19 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
             {
                 sequence=current;
                 pendingClipboardSeq=0;
+                bool wasCustom=!IsNativeCopy && armed;
                 armed=false;
-                if(text.Contains("Rarity: ",StringComparison.OrdinalIgnoreCase) && text.Contains("--------"))
+                if(wasCustom && savedClipboard!=null)
+                {
+                    try
+                    {
+                        ImGui.SetClipboardText(savedClipboard);
+                        sequence=GetClipboardSequenceNumber();
+                    }
+                    catch{}
+                    savedClipboard=null;
+                }
+                if(Localization.LooksLikeItemText(text))
                 {
                     Import(false,text);
                     visible=true;
@@ -213,6 +246,7 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
                 sequence=current;
                 pendingClipboardSeq=0;
                 armed=false;
+                savedClipboard=null;
             }
         }
         else if(!canWatchClipboard)
@@ -234,30 +268,41 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
             quickInteracted=true;
         if(leftClicked && !mouseInside && !quickHovered && !quickComboOpen)
         {
-            CloseQuick(restoreGame:false);
+            CloseQuick(restoreGame:true);
             return;
         }
         if(!quickInteracted)
         {
             if(pending!=null)until=now+8000;
-            else if(now>=until){CloseQuick(restoreGame:false);return;}
+            else if(now>=until){CloseQuick(restoreGame:true);return;}
         }
         DrawQuickCard();
+        RestoreGameFocusIfIdle(now);
     }
 
     public override void OnEnable(bool isGameOpened)
     {
         cache=Path.GetFullPath(Path.Combine(DllDirectory,"..","LootValue","price_cache.json"));
+        iconCache=new IconCache(DllDirectory);
         LoadSettings();
         ResetQuick();
+        Trends.EnsureLeague();
         Refresh(force:true);
         Report("ready");
     }
+
+    private Market? EffectiveRates()
+    {
+        if(market!=null && market.League==league && market.Divine>0)return market;
+        return Trends.GetFallbackRates(league);
+    }
+
     private void Report(string state)
     {
         var path=Path.Combine(DllDirectory,"status.json");
-        var info=new {version=VersionLabel,time=DateTimeOffset.Now,state,rarity=item?.Rarity,
+        var info=new {version=VersionLabel,time=DateTimeOffset.Now,state,rarity=item?.Rarity,language=item?.Language,
             preset=activePreset?.ToString(),corruptedFilter=searchOptions.Corrupted.ToString(),
+            currencyFilter=searchOptions.Currency,listedFilter=searchOptions.ListedWithin,
             skipped=skipped.Count,sockets=item?.AugmentSockets,matched=mods.Count,selected=mods.Count(m=>m.Selected),offers=result?.ComparableCount,
             totalMatches=result?.TotalMatches,corrupted=item?.Corrupted,unique=item?.Rarity=="Unique"?item.Name:null,baseType,league,listingType=preferences.TradeStatus,
             filters=mods.Where(m=>m.Selected).Select(m=>new {id=m.Id,alternatives=m.Alternatives,min=m.UsesMaximum?(double?)null:m.Minimum,max=m.UsesMaximum || m.ExactLevel && m.Minimum>0?m.Minimum:(double?)null}).ToArray(),
@@ -310,7 +355,7 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
         pending=null;interimResult=null;result=null;comparison=null;warning="";
         filtersDirty=item!=null;
     }
-    public override void OnDisable(){ResetQuick();Invalidate();window=false;item=null;mods.Clear();}
+    public override void OnDisable(){ResetQuick();Invalidate();window=false;item=null;mods.Clear();uniqueCandidates.Clear();}
 
     private void SelectPresetAndSearch(SearchPreset preset)
     {
@@ -321,15 +366,36 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
         Check();
     }
 
+    private void SelectUniqueCandidate(string uniqueName)
+    {
+        if(item==null)return;
+        item=item with { Name=uniqueName };
+        identifiedNote="Selected Unique";
+        activePreset=SearchPreset.Exact;
+        Trade.ApplyPreset(item,mods,SearchPreset.Exact,searchOptions);
+        Invalidate();
+        Check();
+    }
+
     private void Check()
     {
         if(item==null || pending!=null)return;
         if(string.IsNullOrWhiteSpace(league))
-        {warning="Enter your league, then click Search.";Report("missing league");return;}
+        {
+            if(!string.IsNullOrWhiteSpace(Trends.DetectedLeague))league=Trends.DetectedLeague;
+            else {warning="Enter your league, then click Search.";Report("missing league");return;}
+        }
+        if(item.Rarity=="Unique" && item.Unidentified && item.Name.Equals(baseType,StringComparison.OrdinalIgnoreCase) && uniqueCandidates.Count>1)
+        {
+            warning="Unidentified Unique - pick one of the possible Uniques above.";
+            filtersDirty=false;
+            return;
+        }
         if(string.IsNullOrWhiteSpace(baseType))
         {warning="Base not recognized. Enter the base without affixes, then click Search.";Report("missing base");return;}
-        if(item.Rarity is "Rare" or "Magic" && !mods.Any(m=>m.Selected))
-        {warning="Select at least one comparable mod before pricing.";Report("no selected mods");return;}
+        bool anyProp=searchOptions.Properties.Any(p=>p.Selected);
+        if(item.Rarity is "Rare" or "Magic" && activePreset!=SearchPreset.Base && !mods.Any(m=>m.Selected) && !anyProp)
+        {warning="Select at least one mod or stat (or use Base mode).";Report("no selected mods");return;}
         Invalidate();
         filtersDirty=false;
         searchStartedAt=Environment.TickCount64;
@@ -339,7 +405,7 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
         string? partialRolls=compareNearby?Trade.PartialRollPayload(item,baseType,mods,preferences.TradeStatus,searchOptions):null;
         cancel=new CancellationTokenSource();
         var token=cancel.Token;
-        var rates=market;
+        var rates=EffectiveRates();
         Report("searching");
         pending=Task.Run(()=>Pricing.Compare(region,payload,nearby,partialRolls,rates,token,matched=>
         {
@@ -430,7 +496,19 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
             preferences.ExactRareDefault=exactDefault;
             SaveSettings();
         }
-        ColoredWrap(Muted,"Tablets and Uniques always start at Exact (100%). Switch between Quick, Exact and Broad on the overlay.");
+        bool showIcons=preferences.ShowIcons;
+        if(ImGui.Checkbox("Show item icons (PoE CDN cache)",ref showIcons))
+        {
+            preferences.ShowIcons=showIcons;
+            SaveSettings();
+        }
+        bool restoreClip=preferences.RestoreClipboard;
+        if(ImGui.Checkbox("Restore clipboard after custom hotkey",ref restoreClip))
+        {
+            preferences.RestoreClipboard=restoreClip;
+            SaveSettings();
+        }
+        ColoredWrap(Muted,"Tablets & Uniques start at Exact (100%). Custom hotkeys send Ctrl+Alt+C for Tier & Roll%. Supports EN/TH/PT/RU/ES/KO/DE/FR/JA.");
         if(ImGui.TreeNode($"Price hotkey   /   {HotkeyName}###PriceHotkey"))
         {
             int modifiers=preferences.Modifiers;
@@ -479,7 +557,7 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
         if(pending!=null)PollPrice();
         QuickPrice();
         if(!window)return;
-        ImGui.SetNextWindowSize(new Vector2(490,620),ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSize(new Vector2(500,660),ImGuiCond.FirstUseEver);
         PushMarketStyle();
         bool draw=ImGui.Begin("Poe2Market###Poe2MarketPrice",ref window);
         try{if(draw)DrawMarket();}
@@ -491,24 +569,55 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
     }
     private void Import(bool test=false,string? copied=null)
     {
-        visible=false;Invalidate();mods.Clear();skipped.Clear();searchOptions=new();activePreset=null;
+        visible=false;Invalidate();mods.Clear();skipped.Clear();uniqueCandidates.Clear();identifiedNote="";
+        searchOptions=new();activePreset=null;
         Report(test?"test requested":"reading clipboard");
         try
         {
-            item=Request.Parse(test?"Rarity: Rare\nTest item\nRuby Ring\n--------\n+135 to maximum Life\n+33 to Strength":copied??ImGui.GetClipboardText());
+            item=Request.Parse(test?"Rarity: Rare\nTest item\nRuby Ring\n--------\nItem Level: 82\n--------\n+135 to maximum Life\n+33 to Strength\n+38% to Fire Resistance\n+34% to Cold Resistance":copied??ImGui.GetClipboardText());
         }
         catch(Exception e){item=null;warning="Cannot read item: "+e.GetType().Name;Report(warning);return;}
-        if(item==null || item.Rarity is not ("Rare" or "Unique" or "Magic" or "Normal"))
+        if(item==null || item.Rarity is not ("Rare" or "Unique" or "Magic" or "Normal" or "Currency" or "Gem" or "Divination Card"))
         {
-            item=null;warning="Copy an English equipment tooltip with Ctrl+C first.";Report("clipboard not recognized");return;
+            item=null;warning="Copy a PoE2 item tooltip with Ctrl+C first.";Report("clipboard not recognized");return;
         }
         Refresh();
+        Trends.EnsureLeague();
         if(league=="" && market!=null)league=market.League;
-        baseType=item.Base!=""?item.Base:item.Rarity=="Normal"?item.Name:"";
+        if(league=="" && !string.IsNullOrEmpty(Trends.DetectedLeague))league=Trends.DetectedLeague;
+        baseType=item.Base!=""?item.Base:item.Name;
+
+        // Unidentified Unique detection via RenderItem art or single-unique base
+        if(item.Rarity=="Unique" && item.Unidentified)
+        {
+            string? identified=UnidentifiedLookup.TryIdentifyUnique(market,league,baseType,out uniqueCandidates);
+            if(!string.IsNullOrEmpty(identified))
+            {
+                item=item with { Name=identified };
+                identifiedNote="Auto-identified Unique";
+            }
+        }
+
+        searchOptions.Properties=Trade.BuildProperties(item);
+        if(item.IsCurrencyLike && item.Rarity!="Gem")
+        {
+            // Currency/Fragments/Runes/Essences: show instant poe.ninja/LootValue economy price without spending Trade quota automatically.
+            filtersDirty=true;
+            Trends.Lookup(league,item,baseType);
+            Report("economy");
+            return;
+        }
+
         try {mods=Trade.Match(item,skipped);}
         catch(Exception e){warning="Stat matching failed: "+e.GetType().Name;Report(warning);return;}
         activePreset=Trade.DefaultPresetFor(item,preferences.ExactRareDefault);
         Trade.ApplyPreset(item,mods,activePreset.Value,searchOptions);
+        if(item.Rarity=="Unique" && item.Unidentified && item.Name.Equals(baseType,StringComparison.OrdinalIgnoreCase))
+        {
+            filtersDirty=false;
+            Report("unidentified unique");
+            return;
+        }
         Check();
     }
     private void DrawMarket()
@@ -519,23 +628,29 @@ public sealed partial class Poe2MarketCore : PCore<MarketSettings>
         if(ImGui.Button("Price clipboard item",new Vector2(-1,0)))Import();
         if(item!=null)
         {
-            if(ImGui.SmallButton("Clear item")){CloseQuick(restoreGame:false);Invalidate();item=null;mods.Clear();}
+            if(ImGui.SmallButton("Clear item")){CloseQuick(restoreGame:false);Invalidate();item=null;mods.Clear();uniqueCandidates.Clear();}
         }
         else if(ImGui.SmallButton("Try example item"))Import(true);
         if(item==null)
         {
-            ColoredWrap(Muted,"Copy equipment in PoE2 with Ctrl+C, then choose Price clipboard item.");
+            ColoredWrap(Muted,"Copy an item in PoE2 with Ctrl+C, then choose Price clipboard item.");
             DrawQueryFields();
             if(warning!="")ColoredWrap(Gold,warning);
             return;
         }
         ImGui.Spacing();
         DrawItemBanner();
-        ImGui.Spacing();
-        DrawInteractiveFilters(compact:false);
-        DrawPresetBar();
-        ImGui.Spacing();
+        DrawUnidentifiedCandidates();
         DrawPriceSummary();
+        DrawTrendCard();
+        ImGui.Spacing();
+        if(!item.IsCurrencyLike || item.Rarity=="Gem")
+        {
+            DrawPresetBar();
+            DrawInteractiveFilters(compact:false);
+            ImGui.Spacing();
+        }
+        DrawGoldDivider();
         DrawTradeActions(compact:false);
         DrawListingsTable(maxHeight:210);
         ImGui.Spacing();

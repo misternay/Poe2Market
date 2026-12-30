@@ -16,9 +16,9 @@ Open **Settings → Plugins → Add from GitHub** and paste https://github.com/m
 
 ## First price check
 
-1. Download **Poe2Market-v1.5.8.zip** from the release assets and extract it into `GameHelper/Plugins`.
-2. Select **Reload all plugins**, enable **Poe2Market** and check your league. LootValue can fill in the league and provide currency conversions.
-3. Hover equipment with an **English tooltip** and press **Ctrl+C**. Hover the floating window to pin and adjust modifiers, or click outside / press **Esc** to dismiss.
+1. Download **Poe2Market-v1.6.0.zip** from the release assets and extract it into `GameHelper/Plugins`.
+2. Select **Reload all plugins**, enable **Poe2Market** and check your league. League and currency rates are filled automatically via LootValue or poe.ninja.
+3. Hover any item (equipment, Tablet, Unique, Currency or Gem — English, Thai, PT-BR, RU, ES, KO, DE, FR or JA) and press **Ctrl+C**. Hover the floating HUD to pin and adjust modifiers, or click outside / press **Esc** to dismiss.
 
 > To try a sample first, open Poe2Market and click **Try example item**. This searches for a Ruby Ring with Life and Strength.
 
@@ -38,8 +38,10 @@ For the belt above, **29% Stun Threshold** is an implicit. Open **Trade filters*
 - **Price hotkey** lets you choose a letter, number or F1–F12 with modifiers. Release the shortcut to send Ctrl+C.
 - **Listing type** defaults to Instant Buyout. It applies to both results and links.
 - **Max** caps damage taken from blocked hits on Svalinn. Zero requires a perfect roll. **Exact** keeps the selected skill level. Review **Incomplete comparison** in Trade filters for unsupported rolls and repeated Legacies.
-- **Quick / Exact (100%) / Broad (-15%)** switches between fast similar matching, exact 100% item matching (all mods, full rolls, Corrupted and Sockets), and relaxed -15% roll thresholds directly on the floating overlay. Tablets and Uniques start in **Exact (100%)** automatically.
-- **Min** defaults to 100% for Uniques and Tablets (including Tablet **uses remaining**), and 85% for single numerical Rare and Magic rolls in Quick mode. Enable **Start Rare/Magic gear at Exact (100%)** in settings to always start at 100%. Set Min to zero to require the mod at any value.
+- **Quick / Exact 100% / Broad -15% / Base** switches between fast similar matching (with `[SUM]` pseudo-totals and Q20 DPS), exact 100% matching (all mods, full rolls, Corrupted and Sockets), relaxed -15% rolls, and crafting **Base** searches directly on the overlay. Tablets and Uniques start in **Exact 100%** automatically.
+- **Listings hover & filters** let you hover any listing row to inspect its full modifiers, filter by currency and listing age (`1d / 3d / 1w / 2w`), and open the search on the official Trade site.
+- **Min** defaults to 100% for Uniques and Tablets (including Tablet **uses remaining**), and 85% for single numerical Rare and Magic rolls in Quick mode. Catalyst-boosted `Ctrl+Alt+C` rolls are scaled automatically to match Trade. Enable **Start Rare/Magic gear at Exact (100%)** in settings to always start at 100%. Set Min to zero to require the mod at any value.
+- **Icons & Custom Hotkey** can be toggled in settings (`Show item icons`, `Restore clipboard after custom hotkey`). Custom hotkeys send `Ctrl+Alt+C` so Tier and Roll% badges appear automatically.
 
 <details>
 <summary>Troubleshooting and data use</summary>

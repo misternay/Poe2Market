@@ -1,5 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
-<ItemGroup><EmbeddedResource Include="../base-types.txt" LogicalName="bases.txt" /><Compile Include="../Pricing.cs" /><EmbeddedResource Include="../stat-index.json" LogicalName="stats.json" /><Compile Include="../Trade.cs" /><Compile Include="../Market.cs" /></ItemGroup>
+<ItemGroup>
+  <EmbeddedResource Include="../base-types.txt" LogicalName="bases.txt" />
+  <EmbeddedResource Include="../stat-index.json" LogicalName="stats.json" />
+  <EmbeddedResource Include="../lang-packs.json.gz" LogicalName="lang-packs.json.gz" />
+  <Compile Include="../RateLimiter.cs" />
+  <Compile Include="../Localization.cs" />
+  <Compile Include="../Trends.cs" />
+  <Compile Include="../Pricing.cs" />
+  <Compile Include="../Trade.cs" />
+  <Compile Include="../Market.cs" />
+</ItemGroup>
 </Project>
-

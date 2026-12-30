@@ -9,7 +9,8 @@ public enum SearchPreset
 {
     Quick,
     Exact,
-    Broad
+    Broad,
+    Base
 }
 
 public enum CorruptedOption
@@ -19,11 +20,24 @@ public enum CorruptedOption
     Corrupted
 }
 
+public sealed class PropertyFilter(string group,string field,string label,double value,bool decimals=false)
+{
+    public string Group=group, Field=field, Label=label;
+    public double Value=value;
+    public double Minimum=value;
+    public bool Selected;
+    public bool Decimals=decimals;
+    public double ScaledMinimum(double scale) => Decimals ? Math.Round(Value*scale,2) : Math.Floor(Value*scale);
+}
+
 public sealed class SearchOptions
 {
     public CorruptedOption Corrupted = CorruptedOption.Any;
     public bool MatchSockets;
     public int MinSockets;
+    public string Currency = "";
+    public string ListedWithin = "";
+    public List<PropertyFilter> Properties = new();
 }
 
 public sealed class ModFilter(string id,string line,double min,double? roll=null)
@@ -32,6 +46,11 @@ public sealed class ModFilter(string id,string line,double min,double? roll=null
     public double Roll=roll ?? min;
     public double Minimum=min;
     public bool Selected;
+    public char Affix;
+    public int Tier;
+    public int RollPercent=-1;
+    public bool IsPseudo => Id.StartsWith("pseudo.",StringComparison.Ordinal);
+    public bool CoveredByPseudo;
     public bool UsesMaximum => Id=="explicit.stat_2905515354";
     public bool IsUsesRemaining => Id=="pseudo.pseudo_number_of_uses_remaining";
     public string[] Alternatives=Array.Empty<string>();
@@ -46,6 +65,17 @@ public sealed class ModFilter(string id,string line,double min,double? roll=null
         && Label.Contains("Charm Slot",StringComparison.OrdinalIgnoreCase);
     public bool KeepsExactRoll => UsesMaximum || ExactLevel || IsCharmSlot || Legacy || Roll<=0;
     public double ScaledMinimum(double scale) => KeepsExactRoll ? Roll : Math.Floor(Roll*scale);
+    public string BadgeText()
+    {
+        var sb=new StringBuilder();
+        if(Affix is 'P' or 'S')sb.Append(Tier>0?$"{Affix}{Tier}":Affix.ToString());
+        if(RollPercent>=0)
+        {
+            if(sb.Length>0)sb.Append(' ');
+            sb.Append(RollPercent).Append('%');
+        }
+        return sb.ToString();
+    }
 }
 
 public static class Trade
@@ -60,37 +90,134 @@ public static class Trade
         ("any", "Any")
     ];
 
+    internal static readonly (string Value, string Label)[] CurrencyOptions =
+    [
+        ("", "Any currency"),
+        ("exalted_divine", "Exalted / Divine"),
+        ("chaos", "Chaos"),
+        ("exalted", "Exalted"),
+        ("divine", "Divine")
+    ];
+
+    internal static readonly (string Value, string Label)[] ListedOptions =
+    [
+        ("", "Any age"),
+        ("1day", "1 day"),
+        ("3days", "3 days"),
+        ("1week", "1 week"),
+        ("2weeks", "2 weeks")
+    ];
+
     private static readonly Lazy<Dictionary<string,string>> Index=new(()=>
     {
         using var stream=typeof(Trade).Assembly.GetManifestResourceStream("stats.json")!;
         return JsonSerializer.Deserialize<Dictionary<string,string>>(stream)!;
     });
+
+    public static List<PropertyFilter> BuildProperties(Request item)
+    {
+        var props=new List<PropertyFilter>();
+        if(item.ItemLevel>0 && !item.IsCurrencyLike)
+            props.Add(new("type_filters","ilvl","Item Level",item.ItemLevel));
+        if(item.GemLevel>0 && item.Rarity=="Gem")
+            props.Add(new("misc_filters","gem_level","Gem Level",item.GemLevel));
+        if(item.TotalDps>0)
+        {
+            double pdps=Math.Round(Request.AtFullQuality(item.PhysicalDps,item.Quality),1);
+            double edps=Math.Round(item.ElementalDps,1);
+            double cdps=Math.Round(item.ChaosDamage*item.AttacksPerSecond,1);
+            double tdps=Math.Round(pdps+edps+cdps,1);
+            if(tdps>0)props.Add(new("equipment_filters","dps","Total DPS (Q20)",tdps,decimals:true));
+            if(pdps>0 && pdps<tdps*0.95)props.Add(new("equipment_filters","pdps","Phys DPS (Q20)",pdps,decimals:true));
+            if(edps>0 && edps<tdps*0.95)props.Add(new("equipment_filters","edps","Ele DPS",edps,decimals:true));
+            if(item.AttacksPerSecond>0)props.Add(new("equipment_filters","aps","Attacks / sec",Math.Round(item.AttacksPerSecond,2),decimals:true));
+            if(item.CritChance>0)props.Add(new("equipment_filters","crit","Crit Chance %",Math.Round(item.CritChance,2),decimals:true));
+        }
+        if(item.Armour>0)props.Add(new("equipment_filters","ar","Armour (Q20)",Math.Floor(Request.AtFullQuality(item.Armour,item.Quality))));
+        if(item.Evasion>0)props.Add(new("equipment_filters","ev","Evasion (Q20)",Math.Floor(Request.AtFullQuality(item.Evasion,item.Quality))));
+        if(item.EnergyShield>0)props.Add(new("equipment_filters","es","Energy Shield (Q20)",Math.Floor(Request.AtFullQuality(item.EnergyShield,item.Quality))));
+        if(item.RunicWard>0)props.Add(new("equipment_filters","ward","Runic Ward (Q20)",Math.Floor(Request.AtFullQuality(item.RunicWard,item.Quality))));
+        if(item.BlockChance>0)props.Add(new("equipment_filters","block","Block %",item.BlockChance));
+        if(item.Spirit>0)props.Add(new("equipment_filters","spirit","Spirit",item.Spirit));
+        return props;
+    }
+
     public static List<ModFilter> Match(Request item,List<string>? skipped=null)
     {
         var result=new List<ModFilter>();
         bool formation=item.Rarity=="Unique" && item.Name=="The Fallen Formation";
-        bool implicitBlock=false,modifierBlock=false;
+        bool implicitBlock=false,modifierBlock=false,unscalableBlock=false;
+        char currentAffix='\0';
+        int currentTier=0;
+        var currentTags=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var (catalystTag,catalystAmount)=item.CatalystQuality;
         bool weapon=item.Mods.Any(l=>l.StartsWith("Attacks per Second:",StringComparison.OrdinalIgnoreCase));
         bool HasProperty(string name)=>item.Mods.Any(l=>l.StartsWith(name+":",StringComparison.OrdinalIgnoreCase));
+
+        static bool CatalystMatches(string catTag,HashSet<string> modTags)
+        {
+            if(catTag.Length==0 || modTags.Count==0)return false;
+            if(modTags.Contains(catTag))return true;
+            if(catTag.Equals("Elemental",StringComparison.OrdinalIgnoreCase))
+                return modTags.Contains("Fire") || modTags.Contains("Cold") || modTags.Contains("Lightning") || modTags.Contains("Elemental");
+            if(catTag.Equals("Defence",StringComparison.OrdinalIgnoreCase))
+                return modTags.Contains("Defences") || modTags.Contains("Armour") || modTags.Contains("Evasion") || modTags.Contains("Energy Shield");
+            if(catTag.Equals("Attribute",StringComparison.OrdinalIgnoreCase))
+                return modTags.Contains("Attribute") || modTags.Contains("Attributes");
+            return false;
+        }
+
         foreach(string line in item.Mods)
         {
             if(line.StartsWith("{"))
             {
                 modifierBlock=line.Contains("Modifier",StringComparison.OrdinalIgnoreCase);
                 implicitBlock=line.StartsWith("{ Implicit Modifier",StringComparison.OrdinalIgnoreCase);
+                unscalableBlock=line.Contains("Unscalable",StringComparison.OrdinalIgnoreCase);
+                currentAffix=line.StartsWith("{ Prefix Modifier",StringComparison.OrdinalIgnoreCase)?'P'
+                    :line.StartsWith("{ Suffix Modifier",StringComparison.OrdinalIgnoreCase)?'S':'\0';
+                var tm=Regex.Match(line,@"Tier:\s*(\d+)",RegexOptions.IgnoreCase);
+                currentTier=tm.Success && int.TryParse(tm.Groups[1].Value,out int t)?t:0;
+                currentTags.Clear();
+                var tagSplit=Regex.Match(line,@"[—–-]\s*([^}]+)\}$");
+                if(tagSplit.Success)
+                    foreach(string tName in tagSplit.Groups[1].Value.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries))
+                        currentTags.Add(tName);
                 continue;
             }
             if(line.StartsWith("Grants Skill:") || line=="Corrupted" || line.StartsWith('"'))
             {
                 modifierBlock=false;
                 implicitBlock=false;
+                unscalableBlock=false;
+                currentAffix='\0';
+                currentTier=0;
+                currentTags.Clear();
             }
             else if(implicitBlock && line.Contains(':'))implicitBlock=false;
+
             var tag=Regex.Match(line,@"\s*\((implicit|fractured|crafted|rune|enchant|desecrated)\)$",RegexOptions.IgnoreCase);
             string kind=tag.Success?tag.Groups[1].Value.ToLowerInvariant():"explicit";
             if(!tag.Success && implicitBlock)kind="implicit";
+
+            // Extract roll percentage from advanced tooltip range e.g. 32(25-35)
+            int rollPct=-1;
+            bool advancedRange=false;
+            bool alreadyAboveRange=false;
+            var rangeMatch=Regex.Match(line,@"([+-]?\d+(?:\.\d+)?)\(([+-]?\d+(?:\.\d+)?)-([+-]?\d+(?:\.\d+)?)\)");
+            if(rangeMatch.Success &&
+               double.TryParse(rangeMatch.Groups[1].Value,NumberStyles.Float,CultureInfo.InvariantCulture,out double curV) &&
+               double.TryParse(rangeMatch.Groups[2].Value,NumberStyles.Float,CultureInfo.InvariantCulture,out double loV) &&
+               double.TryParse(rangeMatch.Groups[3].Value,NumberStyles.Float,CultureInfo.InvariantCulture,out double hiV))
+            {
+                advancedRange=true;
+                alreadyAboveRange=curV>hiV;
+                if(hiV>loV)
+                    rollPct=(int)Math.Clamp(Math.Round((curV-loV)/(hiV-loV)*100.0),0,100);
+            }
+
             string clean=tag.Success?line[..tag.Index]:line;
-            clean=Regex.Replace(clean,@"(?<=\d)\([+]?\d+(?:\.\d+)?-\d+(?:\.\d+)?\)","");
+            clean=Regex.Replace(clean,@"(?<=\d)\([+-]?\d+(?:\.\d+)?-[+-]?\d+(?:\.\d+)?\)","");
             clean=clean.Replace(" (augmented)","");
             bool track=item.Rarity=="Unique" && (modifierBlock || line.StartsWith("Grants Skill: Level ") ||
                 line.StartsWith("+") || line.StartsWith("-") || char.IsDigit(line.FirstOrDefault())) &&
@@ -107,7 +234,7 @@ public static class Trade
                     string numText=usesMatch.Groups[1].Success?usesMatch.Groups[1].Value:usesMatch.Groups[2].Value;
                     if(double.TryParse(numText,NumberStyles.Float,CultureInfo.InvariantCulture,out double uses) && uses>0
                         && !result.Any(x=>x.Id=="pseudo.pseudo_number_of_uses_remaining"))
-                        result.Add(new ModFilter("pseudo.pseudo_number_of_uses_remaining",$"{uses:0} uses remaining (Tablets)",uses,uses));
+                        result.Add(new ModFilter("pseudo.pseudo_number_of_uses_remaining",$"{uses:0} uses remaining (Tablets)",uses,uses){RollPercent=rollPct});
                     continue;
                 }
             }
@@ -161,24 +288,132 @@ public static class Trade
                 continue;
             }
             double rollValue=0,minimum=0;
+            bool catalystScaled=false;
             if(!fixedText && rolls.Count==1 && double.TryParse(rolls[0].Value,NumberStyles.Float,CultureInfo.InvariantCulture,out double roll)
                 && double.IsFinite(roll))
             {
+                // Ctrl+Alt+C prints pre-catalyst base rolls (e.g. 44(37-44) at +40% Minion Quality),
+                // while PoE2 Trade indexes the effective catalyst-scaled value (61).
+                if(catalystAmount>0 && modifierBlock && !unscalableBlock && !alreadyAboveRange &&
+                   (advancedRange || currentTags.Count>0) && CatalystMatches(catalystTag,currentTags))
+                {
+                    double scaled=Math.Floor(roll*(1.0+catalystAmount/100.0)+1e-9);
+                    if(scaled>roll){roll=scaled;catalystScaled=true;}
+                }
                 rollValue=roll;
                 minimum=item.Rarity=="Unique"?roll:Math.Floor(roll*.85);
             }
             if(track && !fixedText && rolls.Count>1)skipped?.Add("Rolls not compared: "+line);
+            string displayLine=Regex.Replace(line,@"(?<=\d)\([+-]?\d+(?:\.\d+)?-[+-]?\d+(?:\.\d+)?\)","");
+            if(catalystScaled)
+                displayLine=new Regex(@"\d+(?:\.\d+)?").Replace(displayLine,rollValue.ToString("0.##",CultureInfo.InvariantCulture),1);
             string label=id=="explicit.stat_1004313259"
-                ? $"Allies gain {rollValue}% of equipped Armour and Evasion" : line;
-            result.Add(new ModFilter(id,label,minimum,rollValue){Alternatives=candidates[1..]});
+                ? $"Allies gain {rollValue}% of equipped Armour and Evasion" : displayLine;
+            result.Add(new ModFilter(id,label,minimum,rollValue)
+            {
+                Alternatives=candidates[1..],
+                Affix=currentAffix,
+                Tier=currentTier,
+                RollPercent=rollPct
+            });
         }
+
+        if(item.Rarity=="Rare" && !item.IsTablet)
+            AddPseudoTotals(result);
+
         return result;
     }
+
+    private static void AddPseudoTotals(List<ModFilter> mods)
+    {
+        var nonRune=mods.Where(m=>!m.Id.StartsWith("rune.",StringComparison.Ordinal) && m.Roll>0).ToList();
+        var pseudos=new List<ModFilter>();
+
+        // 1. Total Elemental Resistance
+        double eleRes=0;
+        var eleSources=new List<ModFilter>();
+        foreach(var m in nonRune)
+        {
+            string l=m.Label.ToLowerInvariant();
+            if(l.Contains("to all elemental resistances"))
+            {
+                eleRes+=m.Roll*3;
+                eleSources.Add(m);
+            }
+            else if(Regex.IsMatch(l,@"to (fire|cold|lightning) resistance"))
+            {
+                eleRes+=m.Roll;
+                eleSources.Add(m);
+            }
+            else if(Regex.IsMatch(l,@"to (fire and cold|fire and lightning|cold and lightning) resistances"))
+            {
+                eleRes+=m.Roll*2;
+                eleSources.Add(m);
+            }
+        }
+        if(eleSources.Count>=2 && eleRes>0)
+        {
+            pseudos.Add(new ModFilter("pseudo.pseudo_total_elemental_resistance",$"+{eleRes:0}% total Elemental Resistance",Math.Floor(eleRes*.85),eleRes));
+            foreach(var src in eleSources)src.CoveredByPseudo=true;
+        }
+
+        // 2. Total Attributes (Strength / Dexterity / Intelligence / All Attributes)
+        double attr=0;
+        var attrSources=new List<ModFilter>();
+        foreach(var m in nonRune)
+        {
+            string l=m.Label.ToLowerInvariant();
+            if(l.Contains("to all attributes"))
+            {
+                attr+=m.Roll*3;
+                attrSources.Add(m);
+            }
+            else if(Regex.IsMatch(l,@"to (strength|dexterity|intelligence)\b") && !l.Contains("requirement"))
+            {
+                int mult=(l.Contains("strength")?1:0)+(l.Contains("dexterity")?1:0)+(l.Contains("intelligence")?1:0);
+                attr+=m.Roll*Math.Max(1,mult);
+                attrSources.Add(m);
+            }
+        }
+        if(attrSources.Count>=2 && attr>0)
+        {
+            pseudos.Add(new ModFilter("pseudo.pseudo_total_attributes",$"+{attr:0} total Attributes",Math.Floor(attr*.85),attr));
+            foreach(var src in attrSources)src.CoveredByPseudo=true;
+        }
+
+        // 3. Total maximum Life (Life + Strength * 2 in PoE2)
+        double flatLife=0,strForLife=0;
+        var lifeSources=new List<ModFilter>();
+        foreach(var m in nonRune)
+        {
+            string l=m.Label.ToLowerInvariant();
+            if(l.Contains("to maximum life") && !l.Contains("%"))
+            {
+                flatLife+=m.Roll;
+                lifeSources.Add(m);
+            }
+            else if((l.Contains("to strength") || l.Contains("to all attributes")) && !l.Contains("requirement"))
+            {
+                strForLife+=m.Roll;
+            }
+        }
+        if(flatLife>0 && strForLife>0)
+        {
+            double totalLife=flatLife+strForLife*2;
+            pseudos.Add(new ModFilter("pseudo.pseudo_total_life",$"+{totalLife:0} total maximum Life",Math.Floor(totalLife*.85),totalLife));
+            foreach(var src in lifeSources)src.CoveredByPseudo=true;
+        }
+
+        if(pseudos.Count>0)
+            mods.InsertRange(0,pseudos);
+    }
+
     private static string StatKey(string kind,string text)=>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(kind+"|"+text))).ToLowerInvariant();
 
     public static SearchPreset DefaultPresetFor(Request item,bool exactRareDefault=false)
     {
+        if(item.Rarity=="Normal")return SearchPreset.Base;
         if(item.Rarity=="Unique" || item.IsTablet || exactRareDefault && item.Rarity is ("Rare" or "Magic"))
             return SearchPreset.Exact;
         return SearchPreset.Quick;
@@ -190,14 +425,32 @@ public static class Trade
         bool IsUniqueDefault(ModFilter mod)=>mod.UsesMaximum || mod.Id.StartsWith("implicit.",StringComparison.Ordinal)
             || mod.KeepsVariant || mod.IsCharmSlot || (mod.Roll>0 && mod.Id.StartsWith("explicit.",StringComparison.Ordinal));
         if(options!=null)
+        {
             options.MinSockets=item.AugmentSockets;
+            foreach(var p in options.Properties){p.Selected=false;p.Minimum=p.Value;}
+        }
+
+        if(preset==SearchPreset.Base)
+        {
+            foreach(var mod in mods)mod.Selected=false;
+            if(options!=null)
+            {
+                options.Corrupted=item.Corrupted?CorruptedOption.Corrupted:CorruptedOption.NotCorrupted;
+                options.MatchSockets=item.AugmentSockets>0;
+                var ilvl=options.Properties.FirstOrDefault(p=>p.Field=="ilvl");
+                if(ilvl!=null && ilvl.Value>=75){ilvl.Selected=true;ilvl.Minimum=ilvl.Value;}
+            }
+            return;
+        }
 
         if(preset==SearchPreset.Exact)
         {
             foreach(var mod in mods)
             {
                 mod.Minimum=mod.Roll;
-                mod.Selected=item.Rarity=="Unique"?IsUniqueDefault(mod):!IsRune(mod);
+                mod.Selected=item.Rarity=="Unique"
+                    ? IsUniqueDefault(mod)
+                    : !IsRune(mod) && (!mod.IsPseudo || mod.IsUsesRemaining);
             }
             if(options!=null)
             {
@@ -220,6 +473,8 @@ public static class Trade
                 SelectTopRareMods(mods);
             if(options!=null)
             {
+                foreach(var p in options.Properties)
+                    if(p.Field!="ilvl")p.Minimum=p.ScaledMinimum(.85);
                 options.Corrupted=item.Rarity=="Unique"
                     ?(item.Corrupted?CorruptedOption.Corrupted:CorruptedOption.NotCorrupted)
                     :CorruptedOption.Any;
@@ -260,13 +515,24 @@ public static class Trade
             return;
         }
         SelectTopRareMods(mods);
-        if(options!=null){options.Corrupted=CorruptedOption.Any;options.MatchSockets=false;}
+        if(options!=null)
+        {
+            options.Corrupted=CorruptedOption.Any;
+            options.MatchSockets=false;
+            // On rare weapons, enable Total DPS (at 90%) in Quick mode automatically when DPS is meaningful.
+            var dps=options.Properties.FirstOrDefault(p=>p.Field=="dps");
+            if(dps!=null && dps.Value>=150){dps.Selected=true;dps.Minimum=dps.ScaledMinimum(.90);}
+        }
     }
 
     private static void SelectTopRareMods(List<ModFilter> mods)
     {
-        foreach(var mod in mods.Where(m=>!m.Id.StartsWith("implicit.",StringComparison.Ordinal) && !m.Id.StartsWith("rune.",StringComparison.Ordinal))
-            .OrderByDescending(m=>m.Label.Contains("Level of")||m.Label.Contains("maximum Life")||m.Label.Contains("Resistance")).Take(3))
+        var eligible=mods.Where(m=>!m.Id.StartsWith("implicit.",StringComparison.Ordinal)
+            && !m.Id.StartsWith("rune.",StringComparison.Ordinal)
+            && !m.CoveredByPseudo);
+        foreach(var mod in eligible
+            .OrderByDescending(m=>m.IsPseudo || m.Label.Contains("Level of") || m.Label.Contains("maximum Life") || m.Label.Contains("Resistance"))
+            .Take(3))
             mod.Selected=true;
     }
 
@@ -302,7 +568,6 @@ public static class Trade
                 (item.Name=="The Fallen Formation" && mod.Id=="explicit.stat_3981240776");
             if(mod.Alternatives.Length>0)
             {
-                // Same text, multiple Trade ids. Require any one with the same roll bound.
                 var bound=locked?mod.Minimum:Math.Round(mod.Minimum*minimumScale,6);
                 var choices=mod.Alternatives.Prepend(mod.Id).Select(id=>bound>0
                     ? (object)new {id,disabled=false,value=new {min=bound}}
@@ -317,7 +582,6 @@ public static class Trade
             }
             double minimum=locked?mod.Minimum:Math.Round(mod.Minimum*minimumScale,6);
             var presence=new {id=mod.Id,disabled=false};
-            // Lower damage taken is better. Zero is a perfect roll, even for reference searches.
             if(mod.UsesMaximum)
             {
                 required.Add(new {id=mod.Id,disabled=false,value=new {max=mod.Minimum}});
@@ -336,10 +600,50 @@ public static class Trade
         stats.AddRange(alternatives);
         if(thresholds.Count>1)
             stats.Add(new {type="count",disabled=false,value=new {min=thresholds.Count-1},filters=thresholds});
-        var groups=new Dictionary<string,object>
+
+        var typeFilters=new Dictionary<string,object>();
+        if(item.Rarity is ("Normal" or "Magic" or "Rare" or "Unique"))
+            typeFilters["rarity"]=new {option=item.Rarity.ToLowerInvariant()};
+        var equipFilters=new Dictionary<string,object>();
+        var miscFilters=new Dictionary<string,object>();
+        var tradeFilters=new Dictionary<string,object>();
+
+        if(options!=null)
         {
-            ["type_filters"]=new {filters=new {rarity=new {option=item.Rarity.ToLowerInvariant()}}}
-        };
+            foreach(var p in options.Properties.Where(p=>p.Selected && p.Minimum>0))
+            {
+                double val=p.Field=="ilvl" || p.Field=="gem_level"?p.Minimum:Math.Round(p.Minimum*minimumScale,p.Decimals?2:0);
+                var target=p.Group switch
+                {
+                    "type_filters"=>typeFilters,
+                    "equipment_filters"=>equipFilters,
+                    "misc_filters"=>miscFilters,
+                    _=>equipFilters
+                };
+                target[p.Field]=new {min=val};
+            }
+            if(options.MatchSockets && options.MinSockets>0)
+                equipFilters["total_augment_sockets"]=new {min=options.MinSockets};
+            if(options.Corrupted!=CorruptedOption.Any)
+                miscFilters["corrupted"]=new {option=options.Corrupted==CorruptedOption.Corrupted?"true":"false"};
+            if(!string.IsNullOrEmpty(options.Currency))
+                tradeFilters["price"]=new {option=options.Currency};
+            if(!string.IsNullOrEmpty(options.ListedWithin))
+                tradeFilters["indexed"]=new {option=options.ListedWithin};
+        }
+        else if(item.Rarity=="Unique")
+        {
+            int sockets=item.AugmentSockets;
+            if(sockets>0)equipFilters["total_augment_sockets"]=new {min=sockets};
+            miscFilters["corrupted"]=new {option=item.Corrupted?"true":"false"};
+        }
+
+        var groups=new Dictionary<string,object>();
+        if(typeFilters.Count>0)groups["type_filters"]=new {filters=typeFilters};
+        if(equipFilters.Count>0)groups["equipment_filters"]=new {filters=equipFilters};
+        if(miscFilters.Count>0)groups["misc_filters"]=new {filters=miscFilters};
+        if(tradeFilters.Count>0)groups["trade_filters"]=new {filters=tradeFilters};
+
         var query=new Dictionary<string,object>
         {
             ["status"]=new {option=StatusOptions.Any(option=>option.Value==status)?status:DefaultStatus},
@@ -347,21 +651,8 @@ public static class Trade
             ["stats"]=stats,
             ["filters"]=groups
         };
-        if(item.Rarity=="Unique") query["name"]=item.Name;
-        if(options!=null)
-        {
-            if(options.MatchSockets && options.MinSockets>0)
-                groups["equipment_filters"]=new {filters=new {total_augment_sockets=new {min=options.MinSockets}}};
-            if(options.Corrupted!=CorruptedOption.Any)
-                groups["misc_filters"]=new {filters=new {corrupted=new {option=options.Corrupted==CorruptedOption.Corrupted?"true":"false"}}};
-        }
-        else if(item.Rarity=="Unique")
-        {
-            int sockets=item.AugmentSockets;
-            if(sockets>0)
-                groups["equipment_filters"]=new {filters=new {total_augment_sockets=new {min=sockets}}};
-            groups["misc_filters"]=new {filters=new {corrupted=new {option=item.Corrupted?"true":"false"}}};
-        }
+        if(item.Rarity=="Unique" && !item.Unidentified && !string.IsNullOrWhiteSpace(item.Name))
+            query["name"]=item.Name;
         return JsonSerializer.Serialize(new {query,sort=new {price="asc"}});
     }
 }

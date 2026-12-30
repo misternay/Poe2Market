@@ -32,7 +32,7 @@ jobs:
           dotnet build Poe2Market.csproj -c Release -p:SkipInstall=true
           if ($LASTEXITCODE) { throw 'Build failed' }
           New-Item -ItemType Directory -Path releases, staging/Poe2Market -Force
-          Copy-Item bin/Release/net10.0-windows/Poe2Market.dll,plugin.json,README.md,README.th.md staging/Poe2Market
+          Copy-Item bin/Release/net10.0-windows/Poe2Market.dll,plugin.json,README.md,README.th.md,THIRD_PARTY_NOTICES.txt staging/Poe2Market
           Compress-Archive staging/Poe2Market releases/Poe2Market.zip
       - name: Publish versioned ZIP
         env:
