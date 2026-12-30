@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.1
+
+Fixed HTTP 400 (`Query is too complex`) errors on unauthenticated PoE2 Trade searches for broad 1–2 mod Magic/Rare items:
+
+- Parses official Trade API JSON error codes/messages instead of showing a generic `Trade HTTP 400`.
+- Automatically retries without the `Corrupted` filter when hitting guest query complexity (`error.code = 2`) and displays a clear note suggesting clicking **Trade** to apply the filter in your logged-in browser.
+- Keeps the **Trade** button enabled even when a complex query fails, opening the league's official Trade search page directly.
+
+Update through GameHelper 3.1.0+ under Settings > Plugins > Check for updates, or extract Poe2Market-v1.6.1.zip into Plugins/.
+
 ## 1.6.0
 
 Major PoE2 HUD redesign and pricing engine upgrade:

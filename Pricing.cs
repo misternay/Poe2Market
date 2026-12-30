@@ -46,6 +46,12 @@ public static class Pricing
         return $"{(int)elapsed.TotalDays}d";
     }
 
+    private sealed class TradeApiException(int statusCode,int errorCode,string message) : InvalidOperationException(message)
+    {
+        public int StatusCode { get; } = statusCode;
+        public int ErrorCode { get; } = errorCode;
+    }
+
     private static async Task<JsonDocument> Send(string path,string? body,TradeRateLimiter limiter,CancellationToken cancel)
     {
         int wait=limiter.WaitSeconds();
@@ -64,7 +70,30 @@ public static class Pricing
             limiter.Block(retry);
             throw new InvalidOperationException($"Trade rate limit. Try again in {retry}s.");
         }
-        if(!response.IsSuccessStatusCode) throw new InvalidOperationException($"Trade HTTP {(int)response.StatusCode}. Check league, base and filters.");
+        if(!response.IsSuccessStatusCode)
+        {
+            int status=(int)response.StatusCode;
+            int errCode=0;
+            string errMsg="";
+            try
+            {
+                byte[] errBytes=await response.Content.ReadAsByteArrayAsync(cancel).ConfigureAwait(false);
+                using var errDoc=JsonDocument.Parse(errBytes);
+                if(errDoc.RootElement.TryGetProperty("error",out var errObj) && errObj.ValueKind==JsonValueKind.Object)
+                {
+                    if(errObj.TryGetProperty("code",out var cProp) && cProp.TryGetInt32(out int c))errCode=c;
+                    if(errObj.TryGetProperty("message",out var mProp) && mProp.ValueKind==JsonValueKind.String)
+                        errMsg=(mProp.GetString()??"").Split('\n')[0].Trim();
+                }
+            }
+            catch(Exception){}
+            string display=errCode==2
+                ? "Query too complex for guest Trade API. Try fewer filters, or click Trade to search while logged in."
+                : !string.IsNullOrEmpty(errMsg)
+                    ? $"Trade HTTP {status}: {errMsg}"
+                    : $"Trade HTTP {status}. Check league, base and filters.";
+            throw new TradeApiException(status,errCode,display);
+        }
         return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancel).ConfigureAwait(false));
     }
 
@@ -156,49 +185,66 @@ public static class Pricing
     public static async Task<PriceResult> Lookup(string league,string payload,Market? rates,CancellationToken cancel)
     {
         var encoded=Uri.EscapeDataString(league.Trim());
-        using var search=await Send("search/poe2/"+encoded,payload,SearchLimiter,cancel).ConfigureAwait(false);
-        var id=Uri.EscapeDataString(search.RootElement.GetProperty("id").GetString()!);
-        int totalMatches=search.RootElement.TryGetProperty("total",out var totalProp) && totalProp.TryGetInt32(out int totalValue)?totalValue:0;
-        string link=Site+"/trade2/search/poe2/"+encoded+"/"+id;
-        var ids=search.RootElement.GetProperty("result").EnumerateArray().Take(10)
-            .Select(x=>Uri.EscapeDataString(x.GetString()!)).ToArray();
-        var offers=new List<Offer>();
-        if(ids.Length>0)
+        string simplifiedNote="";
+        JsonDocument search;
+        try
         {
-            using var fetch=await Send("fetch/"+string.Join(",",ids)+"?query="+id+"&realm=poe2",null,FetchLimiter,cancel).ConfigureAwait(false);
-            foreach(var row in fetch.RootElement.GetProperty("result").EnumerateArray())
-            {
-                if(row.ValueKind!=JsonValueKind.Object||!row.TryGetProperty("listing",out var listing)||
-                   !listing.TryGetProperty("price",out var price)||price.ValueKind!=JsonValueKind.Object||
-                   !price.TryGetProperty("amount",out var amt)||!double.TryParse(amt.ToString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var a)||
-                   !double.IsFinite(a)||a<=0||!price.TryGetProperty("currency",out var cur))continue;
-                string seller=listing.TryGetProperty("account",out var acc)&&acc.ValueKind==JsonValueKind.Object &&
-                    acc.TryGetProperty("name",out var name)?name.GetString()??"":"";
-                DateTimeOffset? indexed=listing.TryGetProperty("indexed",out var idx) &&
-                    DateTimeOffset.TryParse(idx.GetString(),CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var ts)?ts:null;
-                int itemLevel=0;
-                bool corrupted=false;
-                string itemName="",itemBase="",iconUrl="";
-                string[] implicits=Array.Empty<string>(),explicits=Array.Empty<string>(),extras=Array.Empty<string>();
-                if(row.TryGetProperty("item",out var itemObj) && itemObj.ValueKind==JsonValueKind.Object)
-                {
-                    if(itemObj.TryGetProperty("ilvl",out var lv) && lv.TryGetInt32(out int parsedLevel))itemLevel=parsedLevel;
-                    if(itemObj.TryGetProperty("corrupted",out var corr) && corr.ValueKind==JsonValueKind.True)corrupted=true;
-                    if(itemObj.TryGetProperty("name",out var nm) && nm.ValueKind==JsonValueKind.String)itemName=nm.GetString()??"";
-                    if(itemObj.TryGetProperty("baseType",out var bt) && bt.ValueKind==JsonValueKind.String)itemBase=bt.GetString()??"";
-                    if(itemObj.TryGetProperty("icon",out var ic) && ic.ValueKind==JsonValueKind.String)iconUrl=ic.GetString()??"";
-                    implicits=ReadModArray(itemObj,"implicitMods");
-                    explicits=ReadModArray(itemObj,"explicitMods");
-                    var extraList=new List<string>();
-                    foreach(string f in ReadModArray(itemObj,"fracturedMods"))extraList.Add(f+" (fractured)");
-                    foreach(string e in ReadModArray(itemObj,"enchantMods"))extraList.Add(e+" (enchant)");
-                    foreach(string d in ReadModArray(itemObj,"desecratedMods"))extraList.Add(d+" (desecrated)");
-                    foreach(string r in ReadModArray(itemObj,"runeMods"))extraList.Add(r+" (rune)");
-                    extras=extraList.ToArray();
-                }
-                offers.Add(new(a,cur.GetString()??"",seller,itemLevel,indexed,corrupted,itemName,itemBase,implicits,explicits,extras,iconUrl));
-            }
+            search=await Send("search/poe2/"+encoded,payload,SearchLimiter,cancel).ConfigureAwait(false);
         }
-        return Estimate(link,offers,rates?.League==league?rates:null,totalMatches);
+        catch(TradeApiException ex) when (ex.StatusCode==400 && ex.ErrorCode==2)
+        {
+            string? simpler=Trade.SimplifyComplexPayload(payload,out simplifiedNote);
+            if(simpler==null || simpler==payload)throw;
+            search=await Send("search/poe2/"+encoded,simpler,SearchLimiter,cancel).ConfigureAwait(false);
+        }
+        using(search)
+        {
+            var id=Uri.EscapeDataString(search.RootElement.GetProperty("id").GetString()!);
+            int totalMatches=search.RootElement.TryGetProperty("total",out var totalProp) && totalProp.TryGetInt32(out int totalValue)?totalValue:0;
+            string link=Site+"/trade2/search/poe2/"+encoded+"/"+id;
+            var ids=search.RootElement.GetProperty("result").EnumerateArray().Take(10)
+                .Select(x=>Uri.EscapeDataString(x.GetString()!)).ToArray();
+            var offers=new List<Offer>();
+            if(ids.Length>0)
+            {
+                using var fetch=await Send("fetch/"+string.Join(",",ids)+"?query="+id+"&realm=poe2",null,FetchLimiter,cancel).ConfigureAwait(false);
+                foreach(var row in fetch.RootElement.GetProperty("result").EnumerateArray())
+                {
+                    if(row.ValueKind!=JsonValueKind.Object||!row.TryGetProperty("listing",out var listing)||
+                       !listing.TryGetProperty("price",out var price)||price.ValueKind!=JsonValueKind.Object||
+                       !price.TryGetProperty("amount",out var amt)||!double.TryParse(amt.ToString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var a)||
+                       !double.IsFinite(a)||a<=0||!price.TryGetProperty("currency",out var cur))continue;
+                    string seller=listing.TryGetProperty("account",out var acc)&&acc.ValueKind==JsonValueKind.Object &&
+                        acc.TryGetProperty("name",out var name)?name.GetString()??"":"";
+                    DateTimeOffset? indexed=listing.TryGetProperty("indexed",out var idx) &&
+                        DateTimeOffset.TryParse(idx.GetString(),CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var ts)?ts:null;
+                    int itemLevel=0;
+                    bool corrupted=false;
+                    string itemName="",itemBase="",iconUrl="";
+                    string[] implicits=Array.Empty<string>(),explicits=Array.Empty<string>(),extras=Array.Empty<string>();
+                    if(row.TryGetProperty("item",out var itemObj) && itemObj.ValueKind==JsonValueKind.Object)
+                    {
+                        if(itemObj.TryGetProperty("ilvl",out var lv) && lv.TryGetInt32(out int parsedLevel))itemLevel=parsedLevel;
+                        if(itemObj.TryGetProperty("corrupted",out var corr) && corr.ValueKind==JsonValueKind.True)corrupted=true;
+                        if(itemObj.TryGetProperty("name",out var nm) && nm.ValueKind==JsonValueKind.String)itemName=nm.GetString()??"";
+                        if(itemObj.TryGetProperty("baseType",out var bt) && bt.ValueKind==JsonValueKind.String)itemBase=bt.GetString()??"";
+                        if(itemObj.TryGetProperty("icon",out var ic) && ic.ValueKind==JsonValueKind.String)iconUrl=ic.GetString()??"";
+                        implicits=ReadModArray(itemObj,"implicitMods");
+                        explicits=ReadModArray(itemObj,"explicitMods");
+                        var extraList=new List<string>();
+                        foreach(string f in ReadModArray(itemObj,"fracturedMods"))extraList.Add(f+" (fractured)");
+                        foreach(string e in ReadModArray(itemObj,"enchantMods"))extraList.Add(e+" (enchant)");
+                        foreach(string d in ReadModArray(itemObj,"desecratedMods"))extraList.Add(d+" (desecrated)");
+                        foreach(string r in ReadModArray(itemObj,"runeMods"))extraList.Add(r+" (rune)");
+                        extras=extraList.ToArray();
+                    }
+                    offers.Add(new(a,cur.GetString()??"",seller,itemLevel,indexed,corrupted,itemName,itemBase,implicits,explicits,extras,iconUrl));
+                }
+            }
+            var est=Estimate(link,offers,rates?.League==league?rates:null,totalMatches);
+            if(simplifiedNote.Length>0)
+                est=est with { Detail=est.Detail+"   |   "+simplifiedNote };
+            return est;
+        }
     }
 }

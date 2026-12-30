@@ -655,4 +655,39 @@ public static class Trade
             query["name"]=item.Name;
         return JsonSerializer.Serialize(new {query,sort=new {price="asc"}});
     }
+
+    public static string? SimplifyComplexPayload(string payload,out string note)
+    {
+        note="";
+        try
+        {
+            var root=System.Text.Json.Nodes.JsonNode.Parse(payload)?.AsObject();
+            var filters=root?["query"]?["filters"]?.AsObject();
+            if(root==null || filters==null)return null;
+
+            // 1. Unauthenticated PoE2 Trade often rejects combining type_filters + misc_filters.corrupted
+            //    on broad 1-2 mod Magic/Rare searches ("Query is too complex").
+            var misc=filters["misc_filters"]?["filters"]?.AsObject();
+            if(misc!=null && misc.ContainsKey("corrupted"))
+            {
+                misc.Remove("corrupted");
+                if(misc.Count==0)filters.Remove("misc_filters");
+                note="Corrupted filter omitted (Trade guest limit) - click Trade to filter while logged in.";
+                return root.ToJsonString();
+            }
+
+            // 2. Fallback: drop rarity on Magic/Rare searches if still over guest complexity budget.
+            var tf=filters["type_filters"]?["filters"]?.AsObject();
+            string? rarity=tf?["rarity"]?["option"]?.GetValue<string>();
+            if(tf!=null && rarity is ("magic" or "rare"))
+            {
+                tf.Remove("rarity");
+                if(tf.Count==0)filters.Remove("type_filters");
+                note="Rarity filter omitted (Trade guest limit) - click Trade to filter while logged in.";
+                return root.ToJsonString();
+            }
+        }
+        catch(Exception){}
+        return null;
+    }
 }

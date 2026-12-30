@@ -524,6 +524,22 @@ if(critMod.Roll!=61 || critMod.RollPercent!=100 || spdMod.Roll!=8)
 Trade.ApplyPreset(catalystRing,catMods,SearchPreset.Exact);
 if(critMod.Minimum!=61 || spdMod.Minimum!=8)throw new Exception("Catalyst Exact minimum mismatch");
 
+// 7. SimplifyComplexPayload drops corrupted first, then magic/rare rarity on HTTP 400 code 2
+var complexSceptre="""{"query":{"status":{"option":"securable"},"type":"Rattling Sceptre","stats":[{"type":"and","disabled":false,"filters":[{"id":"explicit.stat_2347036682","disabled":false}]}],"filters":{"type_filters":{"filters":{"rarity":{"option":"magic"}}},"misc_filters":{"filters":{"corrupted":{"option":"false"}}}}},"sort":{"price":"asc"}}""";
+var step1=Trade.SimplifyComplexPayload(complexSceptre,out string note1);
+if(step1==null || step1.Contains("\"corrupted\"") || !step1.Contains("\"magic\"") || !note1.Contains("Corrupted"))
+    throw new Exception("SimplifyComplexPayload step 1 failed: "+step1);
+var step2=Trade.SimplifyComplexPayload(step1,out string note2);
+if(step2==null || step2.Contains("\"magic\"") || !note2.Contains("Rarity"))
+    throw new Exception("SimplifyComplexPayload step 2 failed: "+step2);
+
+if(args.Contains("--sceptre"))
+{
+    var live=await Pricing.Lookup(m.League,complexSceptre,m,CancellationToken.None);
+    Console.WriteLine($"Sceptre Auto-Simplify: {live.Suggestion} | {live.Detail} | total={live.TotalMatches}");
+    if(live.ComparableCount<3)throw new Exception("Sceptre auto-simplify should return live matches");
+}
+
 Console.WriteLine("V1.6 FULL SUITE PASS");
 
 if(args.Contains("--tablet"))

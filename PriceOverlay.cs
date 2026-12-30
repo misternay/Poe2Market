@@ -969,10 +969,14 @@ public sealed partial class Poe2MarketCore
             ImGui.EndCombo();
         }
         ImGui.SameLine(0,gap);
-        ImGui.BeginDisabled(result==null);
-        if(StyledButton("Trade##openTrade",new Vector4(.26f,.20f,.10f,1),new Vector4(.38f,.29f,.14f,1),Gold,tradeW) && result!=null)
-            OpenTradeLink(result.Link);
+        string fallbackTradeLink=string.IsNullOrWhiteSpace(league)
+            ? "https://www.pathofexile.com/trade2/search/poe2"
+            : "https://www.pathofexile.com/trade2/search/poe2/"+Uri.EscapeDataString(league.Trim());
+        string tradeUrl=result?.Link ?? fallbackTradeLink;
+        if(StyledButton("Trade##openTrade",new Vector4(.26f,.20f,.10f,1),new Vector4(.38f,.29f,.14f,1),Gold,tradeW))
+            OpenTradeLink(tradeUrl);
         ImGui.SameLine(0,gap);
+        ImGui.BeginDisabled(result==null);
         if(StyledButton("Copy##copyTrade",new Vector4(.11f,.125f,.165f,1),new Vector4(.17f,.195f,.25f,1),Bright,copyW) && result!=null)
         {
             ImGui.SetClipboardText(result.Link);
