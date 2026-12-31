@@ -61,7 +61,8 @@ public sealed class ModFilter(string id,string line,double min,double? roll=null
         || Id.StartsWith("implicit.",StringComparison.Ordinal) && Roll==0;
     public bool IsCharmSlot => Id.StartsWith("implicit.",StringComparison.Ordinal)
         && Label.Contains("Charm Slot",StringComparison.OrdinalIgnoreCase);
-    public bool KeepsExactRoll => UsesMaximum || ExactLevel || IsCharmSlot || Legacy || Roll<=0;
+    public bool IsSkillLevel => Label.Contains("to Level of",StringComparison.OrdinalIgnoreCase);
+    public bool KeepsExactRoll => UsesMaximum || ExactLevel || IsSkillLevel || IsCharmSlot || Legacy || Roll<=0;
     public double ScaledMinimum(double scale) => KeepsExactRoll ? Roll : Math.Floor(Roll*scale);
     public string BadgeText()
     {

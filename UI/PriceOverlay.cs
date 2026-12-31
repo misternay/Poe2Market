@@ -794,7 +794,8 @@ public sealed partial class Poe2MarketCore
             int selected=mods.Count(m=>m.Selected);
             int totalReal=mods.Count(m=>!m.Id.StartsWith("rune.",StringComparison.Ordinal) && (!m.IsPseudo || m.IsUsesRemaining));
             bool omitted=item?.Rarity is ("Rare" or "Magic") && activePreset!=SearchPreset.Base && totalReal>0 && selected>0 && selected<totalReal && !mods.Any(m=>m.Selected && m.IsPseudo && !m.IsUsesRemaining);
-            string modScope=activePreset==SearchPreset.Base?"Crafting base":selected==0?"Base market":omitted?$"{selected} of {totalReal} mods":selected==1?"1 mod":$"{selected} mods";
+            var gemLevel=searchOptions.Properties.FirstOrDefault(p=>p.Field=="gem_level" && p.Selected && p.Minimum>0);
+            string modScope=activePreset==SearchPreset.Base?"Crafting base":gemLevel!=null && selected==0?$"Level {gemLevel.Minimum:0}+":selected==0?(item is {Rarity:"Unique",Unidentified:true}?"Any rolls":"Base market"):omitted?$"{selected} of {totalReal} mods":selected==1?"1 mod":$"{selected} mods";
             string modeTag=activePreset switch
             {
                 SearchPreset.Exact=>"Exact",
@@ -806,7 +807,7 @@ public sealed partial class Poe2MarketCore
             string scope=activePreset==SearchPreset.Base?"Base":mods.Count>0?$"{modScope} | {modeTag}":modScope;
             string title=parts.Length==1?"TRADE SEARCH":parts[0]=="Suggested"?"LOW ASK MEDIAN":parts[0].ToUpperInvariant();
             bool nearbyOnly=count==0 && comparison?.Reference!=null;
-            bool strong=count>=5 && skipped.Count==0 && !omitted;
+            bool strong=count>=5 && skipped.Count==0 && !omitted && result.FilterNote.Length==0;
             var accent=nearbyOnly?Gold:strong?Mint:Gold;
 
             var details=result.Detail.Split("   |   ");
@@ -822,6 +823,7 @@ public sealed partial class Poe2MarketCore
 
             HeroPriceCard(title,scope,nearbyOnly?"No exact matches":parts[^1],subLeft,subRight,accent);
             if(extraNote.Length>0)ColoredWrap(Gold,extraNote);
+            if(result.FilterNote.Length>0)ColoredWrap(Gold,result.FilterNote);
             if(pending!=null)
                 ColoredWrap(Mint,$"Checking nearby reference{dots} ({elapsedSec:0.0}s)");
 
@@ -848,6 +850,7 @@ public sealed partial class Poe2MarketCore
                 dl.AddText(rPos+new Vector2(10,5),ImGui.GetColorU32(Muted),refTitle);
                 dl.AddText(rPos+new Vector2(10,line+8),ImGui.GetColorU32(Gold),refPrice);
                 ImGui.Dummy(new Vector2(rw,rh));
+                if(reference.FilterNote.Length>0)ColoredWrap(Gold,"Reference: "+reference.FilterNote);
                 if(StyledButton("Open ref##openRef",new Vector4(.11f,.12f,.16f,1),new Vector4(.17f,.19f,.25f,1),Muted))
                     OpenTradeLink(reference.Link);
                 ImGui.SameLine(0,5);

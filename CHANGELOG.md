@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.4
+
+- Search by name when an unidentified Unique has been identified or picked from the list.
+- Include the gem level in default gem searches.
+- Always show when a Trade search had to drop the Corrupted or Rarity filter, and retry without Rarity if dropping Corrupted is not enough.
+- Compare "Adds # to #" damage on Rare and Magic items by its average, and add up repeated stats from Ctrl+Alt+C, as Trade does.
+- List Rare and Magic modifiers with numbers that could not be compared under Incomplete comparison.
+- Count only your own resistances, attributes and Life in `[SUM]` totals. Minion, ally, enemy and conditional bonuses are left out.
+- Keep skill levels such as +3 to Level of all Melee Skills at their full value in Quick and Broad.
+
 ## 1.6.3
 
 - Split clipboard input, item parsing, Trade queries, pricing and the overlay into separate folders.

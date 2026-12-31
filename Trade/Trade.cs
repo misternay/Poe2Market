@@ -79,6 +79,11 @@ public static class Trade
         var currentTags=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var (catalystTag,catalystAmount)=item.CatalystQuality;
         bool weapon=item.Mods.Any(l=>l.StartsWith("Attacks per Second:",StringComparison.OrdinalIgnoreCase));
+        // Trade sums repeated stats on one item, so Rare and Magic lines sharing an ID are combined.
+        bool gear=item.Rarity is "Rare" or "Magic";
+        // Text above the item level describes the item. Without that line, only leading numbers mark a modifier.
+        bool pastItemLevel=false,hasItemLevel=item.ItemLevel>0;
+        var rollValues=new Dictionary<string,double[]>();
         bool HasProperty(string name)=>item.Mods.Any(l=>l.StartsWith(name+":",StringComparison.OrdinalIgnoreCase));
 
         static bool CatalystMatches(string catTag,HashSet<string> modTags)
@@ -143,6 +148,7 @@ public static class Trade
                     rollPct=(int)Math.Clamp(Math.Round((curV-loV)/(hiV-loV)*100.0),0,100);
             }
 
+            if(line.StartsWith("Item Level:",StringComparison.OrdinalIgnoreCase))pastItemLevel=true;
             string clean=tag.Success?line[..tag.Index]:line;
             clean=Regex.Replace(clean,@"(?<=\d)\([+-]?\d+(?:\.\d+)?-[+-]?\d+(?:\.\d+)?\)","");
             clean=clean.Replace(" (augmented)","");
@@ -150,6 +156,12 @@ public static class Trade
                 line.StartsWith("+") || line.StartsWith("-") || char.IsDigit(line.FirstOrDefault())) &&
                 !(formation && line.Contains("of the total Evasion on your equipped Armour Items") && result.Any(x=>x.Id=="explicit.stat_1004313259")) && kind!="rune" &&
                 line.Any(char.IsDigit);
+            // Properties, seller notes, reminder text and base-granted skills are not comparable modifiers.
+            if(gear)
+                track=(modifierBlock || tag.Success || pastItemLevel || !hasItemLevel && (line[0] is '+' or '-' || char.IsDigit(line[0]))) &&
+                    kind!="rune" && line[0]!='(' && !Regex.IsMatch(line,@"^[^\d:]+:") && line.Any(char.IsDigit) &&
+                    // Localized rune tags have no translation, so an unknown trailing tag is not reported.
+                    (item.Language=="en" || tag.Success || !Regex.IsMatch(line,@"\([^()\d]+\)$"));
             // Negative rolls need an explicit direction before they can be priced safely.
             if(Regex.IsMatch(clean,@"-\d")){if(track)skipped?.Add(line);continue;}
             string normalized=Regex.Replace(clean.Trim().ToLowerInvariant(),@"\s+"," ");
@@ -209,31 +221,58 @@ public static class Trade
             }
             string[] candidates=id.Split(';');
             id=candidates[0];
-            if(result.Any(x=>x.Id==id))
+            bool paired=gear && !fixedText && rolls.Count==2 && template.Contains("# to #",StringComparison.Ordinal);
+            var values=!fixedText && (rolls.Count==1 || paired)
+                ? rolls.Select(r=>double.Parse(r.Value,NumberStyles.Float,CultureInfo.InvariantCulture)).ToArray()
+                : Array.Empty<double>();
+            var repeated=result.FirstOrDefault(x=>x.Id==id);
+            bool combine=gear && repeated!=null && values.Length>0 &&
+                rollValues.TryGetValue(id,out var previous) && previous.Length==values.Length;
+            if(repeated!=null && !combine)
             {
                 if(track || id.StartsWith("explicit.stat_264262054|"))skipped?.Add("Repeated: "+line);
                 continue;
             }
             double rollValue=0,minimum=0;
             bool catalystScaled=false;
-            if(!fixedText && rolls.Count==1 && double.TryParse(rolls[0].Value,NumberStyles.Float,CultureInfo.InvariantCulture,out double roll)
-                && double.IsFinite(roll))
+            if(values.Length>0)
             {
                 // Ctrl+Alt+C prints pre-catalyst base rolls (e.g. 44(37-44) at +40% Minion Quality),
                 // while PoE2 Trade indexes the effective catalyst-scaled value (61).
                 if(catalystAmount>0 && modifierBlock && !unscalableBlock && !alreadyAboveRange &&
                    (advancedRange || currentTags.Count>0) && CatalystMatches(catalystTag,currentTags))
                 {
-                    double scaled=Math.Floor(roll*(1.0+catalystAmount/100.0)+1e-9);
-                    if(scaled>roll){roll=scaled;catalystScaled=true;}
+                    for(int i=0;i<values.Length;i++)
+                    {
+                        double scaled=Math.Floor(values[i]*(1.0+catalystAmount/100.0)+1e-9);
+                        if(scaled>values[i]){values[i]=scaled;catalystScaled=true;}
+                    }
                 }
-                rollValue=roll;
-                minimum=item.Rarity=="Unique"?roll:Math.Floor(roll*.85);
+                if(combine)
+                    for(int i=0;i<values.Length;i++)values[i]+=rollValues[id][i];
+                rollValues[id]=values;
+                // Trade compares "Adds # to #" by the average of both numbers.
+                rollValue=values.Average();
+                minimum=item.Rarity=="Unique"?rollValue:Math.Floor(rollValue*.85);
             }
-            if(track && !fixedText && rolls.Count>1)skipped?.Add("Rolls not compared: "+line);
+            if((track || gear) && !fixedText && rolls.Count>1 && !paired)skipped?.Add("Rolls not compared: "+line);
             string displayLine=Regex.Replace(line,@"(?<=\d)\([+-]?\d+(?:\.\d+)?-[+-]?\d+(?:\.\d+)?\)","");
-            if(catalystScaled)
-                displayLine=new Regex(@"\d+(?:\.\d+)?").Replace(displayLine,rollValue.ToString("0.##",CultureInfo.InvariantCulture),1);
+            if(catalystScaled || combine)
+            {
+                int next=0;
+                displayLine=new Regex(@"\d+(?:\.\d+)?").Replace(displayLine,_=>values[next++].ToString("0.##",CultureInfo.InvariantCulture),values.Length);
+            }
+            if(combine)
+            {
+                repeated!.Roll=rollValue;
+                repeated.Minimum=minimum;
+                repeated.Label=displayLine;
+                // Tier and roll quality describe a single modifier.
+                repeated.Affix='\0';
+                repeated.Tier=0;
+                repeated.RollPercent=-1;
+                continue;
+            }
             string label=id=="explicit.stat_1004313259"
                 ? $"Allies gain {rollValue}% of equipped Armour and Evasion" : displayLine;
             result.Add(new ModFilter(id,label,minimum,rollValue)
@@ -241,7 +280,7 @@ public static class Trade
                 Alternatives=candidates[1..],
                 Affix=currentAffix,
                 Tier=currentTier,
-                RollPercent=rollPct
+                RollPercent=paired?-1:rollPct
             });
         }
 
@@ -251,10 +290,13 @@ public static class Trade
         return result;
     }
 
-    private static void AddPseudoTotals(List<ModFilter> mods)
+    internal static void AddPseudoTotals(List<ModFilter> mods)
     {
         var nonRune=mods.Where(m=>!m.Id.StartsWith("rune.",StringComparison.Ordinal) && m.Roll>0).ToList();
         var pseudos=new List<ModFilter>();
+        // Whole-line match, so minion, ally, enemy and conditional bonuses never count toward the wearer.
+        static bool Own(string label,string stat)=>
+            Regex.IsMatch(label,@"^\+?\d+(?:\.\d+)?"+stat+@"(?: \((?:implicit|fractured|crafted|enchant|desecrated)\))?$");
 
         // 1. Total Elemental Resistance
         double eleRes=0;
@@ -262,17 +304,17 @@ public static class Trade
         foreach(var m in nonRune)
         {
             string l=m.Label.ToLowerInvariant();
-            if(l.Contains("to all elemental resistances"))
+            if(Own(l,"% to all elemental resistances"))
             {
                 eleRes+=m.Roll*3;
                 eleSources.Add(m);
             }
-            else if(Regex.IsMatch(l,@"to (fire|cold|lightning) resistance"))
+            else if(Own(l,"% to (?:fire|cold|lightning) resistance"))
             {
                 eleRes+=m.Roll;
                 eleSources.Add(m);
             }
-            else if(Regex.IsMatch(l,@"to (fire and cold|fire and lightning|cold and lightning) resistances"))
+            else if(Own(l,"% to (?:fire and cold|fire and lightning|cold and lightning) resistances"))
             {
                 eleRes+=m.Roll*2;
                 eleSources.Add(m);
@@ -290,12 +332,12 @@ public static class Trade
         foreach(var m in nonRune)
         {
             string l=m.Label.ToLowerInvariant();
-            if(l.Contains("to all attributes"))
+            if(Own(l," to all attributes"))
             {
                 attr+=m.Roll*3;
                 attrSources.Add(m);
             }
-            else if(Regex.IsMatch(l,@"to (strength|dexterity|intelligence)\b") && !l.Contains("requirement"))
+            else if(Own(l," to (?:strength|dexterity|intelligence)(?:(?:,| and|, and) (?:strength|dexterity|intelligence))*"))
             {
                 int mult=(l.Contains("strength")?1:0)+(l.Contains("dexterity")?1:0)+(l.Contains("intelligence")?1:0);
                 attr+=m.Roll*Math.Max(1,mult);
@@ -314,12 +356,12 @@ public static class Trade
         foreach(var m in nonRune)
         {
             string l=m.Label.ToLowerInvariant();
-            if(l.Contains("to maximum life") && !l.Contains("%"))
+            if(Own(l," to maximum life"))
             {
                 flatLife+=m.Roll;
                 lifeSources.Add(m);
             }
-            else if((l.Contains("to strength") || l.Contains("to all attributes")) && !l.Contains("requirement"))
+            else if(Own(l," to (?:strength(?: and (?:dexterity|intelligence))?|all attributes)"))
             {
                 strForLife+=m.Roll;
             }
@@ -354,7 +396,8 @@ public static class Trade
         if(options!=null)
         {
             options.MinSockets=item.AugmentSockets;
-            foreach(var p in options.Properties){p.Selected=false;p.Minimum=p.Value;}
+            // A gem's level sets its price, so it is always part of the default search.
+            foreach(var p in options.Properties){p.Selected=p.Field=="gem_level";p.Minimum=p.Value;}
         }
 
         if(preset==SearchPreset.Base)
@@ -401,7 +444,7 @@ public static class Trade
             if(options!=null)
             {
                 foreach(var p in options.Properties)
-                    if(p.Field!="ilvl")p.Minimum=p.ScaledMinimum(.85);
+                    if(p.Field is not ("ilvl" or "gem_level"))p.Minimum=p.ScaledMinimum(.85);
                 options.Corrupted=item.Rarity=="Unique"
                     ?(item.Corrupted?CorruptedOption.Corrupted:CorruptedOption.NotCorrupted)
                     :CorruptedOption.Any;
@@ -578,7 +621,9 @@ public static class Trade
             ["stats"]=stats,
             ["filters"]=groups
         };
-        if(item.Rarity=="Unique" && !item.Unidentified && !string.IsNullOrWhiteSpace(item.Name))
+        // An unidentified Unique starts with its base as its name until it is identified or chosen.
+        bool named=!item.Unidentified || !item.Name.Equals(item.Base,StringComparison.OrdinalIgnoreCase);
+        if(item.Rarity=="Unique" && named && !string.IsNullOrWhiteSpace(item.Name))
             query["name"]=item.Name;
         return JsonSerializer.Serialize(new {query,sort=new {price="asc"}});
     }
@@ -599,7 +644,7 @@ public static class Trade
             {
                 misc.Remove("corrupted");
                 if(misc.Count==0)filters.Remove("misc_filters");
-                note="Corrupted filter omitted (Trade guest limit) - click Trade to filter while logged in.";
+                note="Corrupted filter omitted (Trade guest limit). Add it again on the Trade page.";
                 return root.ToJsonString();
             }
 
@@ -610,7 +655,7 @@ public static class Trade
             {
                 tf.Remove("rarity");
                 if(tf.Count==0)filters.Remove("type_filters");
-                note="Rarity filter omitted (Trade guest limit) - click Trade to filter while logged in.";
+                note="Rarity filter omitted (Trade guest limit). Add it again on the Trade page.";
                 return root.ToJsonString();
             }
         }

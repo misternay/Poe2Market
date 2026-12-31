@@ -573,3 +573,170 @@ if(args.Contains("--tablet"))
     foreach(var o in live.Matched.Offers)
         Console.WriteLine($"  {o.Amount} {o.Unit} | iLvl {o.ItemLevel} | {o.Seller} | {Pricing.FormatAge(o.Indexed)}");
 }
+
+// V1.6.4 regressions. Failures are collected so one broken fix cannot hide another.
+var regressions=new List<string>();
+void Expect(bool ok,string what){if(!ok)regressions.Add(what);}
+static System.Text.Json.JsonElement Query(string payload)=>System.Text.Json.JsonDocument.Parse(payload).RootElement.GetProperty("query");
+(List<ModFilter> Mods,SearchOptions Options,List<string> Skipped) Prepare(Request source,SearchPreset? preset=null)
+{
+    var missed=new List<string>();
+    var matched=Trade.Match(source,missed);
+    var options=new SearchOptions {Properties=Trade.BuildProperties(source)};
+    Trade.ApplyPreset(source,matched,preset??Trade.DefaultPresetFor(source),options);
+    return (matched,options,missed);
+}
+
+// 1. An identified or chosen Unique must be searched by name, an unresolved one must not.
+var unidentified=Request.Parse("Item Class: Belts\nRarity: Unique\nUtility Belt\n--------\nItem Level: 80\n--------\nUnidentified")!;
+var chosenQuery=Query(Trade.Payload(unidentified with {Name="Mageblood"},m.League,"Utility Belt",new()));
+Expect(chosenQuery.TryGetProperty("name",out var chosenName) && chosenName.GetString()=="Mageblood","chosen Unique name missing from query");
+Expect(!Query(Trade.Payload(unidentified,m.League,"Utility Belt",new())).TryGetProperty("name",out _),"unresolved Unique must not send a name");
+Expect(!Query(Trade.Payload(unidentified,m.League,"Edited Base",new())).TryGetProperty("name",out _),"editing the base must not turn it into a name");
+
+// 2. Gem level is part of the default gem search and is never relaxed.
+var spark=Request.Parse("Item Class: Skill Gems\nRarity: Gem\nSpark\n--------\nLevel: 20 (Max)\nQuality: +20% (augmented)")!;
+foreach(var preset in new[]{SearchPreset.Quick,SearchPreset.Exact,SearchPreset.Broad})
+{
+    var gem=Prepare(spark,preset);
+    Expect(Trade.Payload(spark,m.League,"Spark",gem.Mods,options:gem.Options).Contains("\"gem_level\":{\"min\":20}"),$"gem level missing in {preset}");
+}
+var levelless=Request.Parse("Item Class: Support Gems\nRarity: Gem\nMartial Tempo\n--------\nSupport")!;
+Expect(!Trade.Payload(levelless,m.League,"Martial Tempo",new(),options:Prepare(levelless).Options).Contains("gem_level"),"gem without a level must not filter it");
+
+// 4. Rare and Magic rolls: repeated stats add up, damage ranges compare, unknown mods are reported.
+var hybridBow=Request.Parse("""
+Item Class: Bows
+Rarity: Rare
+Storm Song
+Dualstring Bow
+--------
+Physical Damage: 100-200 (augmented)
+Attacks per Second: 1.20
+--------
+Requires: Level 78, 163 Dex
+--------
+Item Level: 82
+--------
+{ Prefix Modifier "A" (Tier: 1) — Damage, Physical, Attack }
+170(170-179)% increased Physical Damage
+{ Prefix Modifier "B" (Tier: 1) — Damage, Physical, Attack }
+75(65-74)% increased Physical Damage
++150(124-150) to Accuracy Rating
+{ Prefix Modifier "C" (Tier: 1) — Damage, Physical, Attack }
+Adds 30(26-39) to 50(44-66) Physical Damage
+(Attack Damage is damage from hits within 2 metres)
+{ Suffix Modifier "E" (Tier: 1) }
+Gain 9% increased Critical Hit Chance each second, up to 40%
+{ Suffix Modifier "D" (Tier: 1) }
+12% increased Made Up Stat
+""")!;
+var bow=Prepare(hybridBow,SearchPreset.Exact);
+var physical=bow.Mods.Where(x=>x.Id=="explicit.stat_1509134228").ToList();
+Expect(physical.Count==1 && physical[0].Roll==245 && physical[0].Minimum==245 && physical[0].Label.StartsWith("245%"),"repeated physical rolls must add up");
+Expect(physical.Count==1 && physical[0].BadgeText()=="","a combined roll must not show one mod's tier");
+var addedDamage=bow.Mods.Single(x=>x.Id=="explicit.stat_1940865751");
+Expect(addedDamage.Roll==40 && addedDamage.Minimum==40 && addedDamage.Label=="Adds 30 to 50 Physical Damage","added damage must compare its average");
+Expect(bow.Skipped.Count==2 && bow.Skipped.Count(x=>x.Contains("Made Up Stat"))==1 && bow.Skipped.Count(x=>x.Contains("each second"))==1,"unknown or uncompared Rare mods must each be reported once: "+string.Join(" ; ",bow.Skipped));
+var twoAdds=Prepare(Request.Parse("Rarity: Rare\nX\nDualstring Bow\n--------\nAttacks per Second: 1.20\n--------\nAdds 30 to 50 Physical Damage\nAdds 10 to 20 Physical Damage")!,SearchPreset.Exact);
+Expect(twoAdds.Mods.Count==1 && twoAdds.Mods[0].Roll==55 && twoAdds.Mods[0].Label=="Adds 40 to 70 Physical Damage","repeated added damage must add up");
+Expect(Prepare(Request.Parse("Rarity: Rare\nX\nRuby Ring\n--------\nItem Level: 80\n--------\nMinions have 12% increased Made Up Stat")!).Skipped.Count==1,"plain copy must report an unknown mod");
+var catalystAdds=Prepare(Request.Parse("""
+Item Class: Rings
+Rarity: Rare
+X
+Ruby Ring
+--------
+Quality (Physical Modifiers): +20% (augmented)
+--------
+Item Level: 80
+--------
+{ Prefix Modifier "A" (Tier: 1) — Damage, Physical, Attack }
+Adds 7(5-7) to 13(10-13) Physical Damage to Attacks
+""")!,SearchPreset.Exact).Mods.Single();
+Expect(catalystAdds.Roll==11.5 && catalystAdds.Label=="Adds 8 to 15 Physical Damage to Attacks" && catalystAdds.RollPercent==-1,$"catalyst must scale each number: {catalystAdds.Roll} {catalystAdds.Label}");
+Expect(Prepare(Request.Parse("Rarity: Rare\nX\nRuby Ring\n--------\nItem Level: 80\n--------\n12% made up (руна)")! with {Language="ru"}).Skipped.Count==0,"an untranslated rune tag is not a modifier of the item");
+// Text that is not a comparable modifier, and modifiers that must be reported.
+Expect(Prepare(Request.Parse("Rarity: Rare\nX\nRuby Ring\n--------\nItem Level: 80\n--------\n12% increased Made Up Stat (rune)")!).Skipped.Count==0,"an unknown rune is not a modifier of the item");
+Expect(Prepare(Request.Parse("Rarity: Rare\nX\nRuby Ring\n--------\nItem Level: 80\n--------\n-15% to Fire Resistance")!).Skipped.Count==1,"negative Rare roll must be reported");
+Expect(Prepare(Request.Parse("Rarity: Rare\nX\nRuby Ring\n--------\n12% increased Made Up Stat")!).Skipped.Count==1,"unknown mod must be reported without an item level");
+foreach(var (clean,name) in new[] {
+    (Request.Parse("Rarity: Magic\nGargantuan Life Flask\n--------\n3秒かけて920ライフを回復する\n75チャージ中10チャージを使用時に消費\n--------\nItem Level: 80")!,"flask text starting with a number"),
+    (Request.Parse("Item Class: Wands\nRarity: Rare\nX\nWithered Wand\n--------\nItem Level: 80\n--------\nGrants Skill: Level 18 Chaos Bolt\n--------\n{ Suffix Modifier \"A\" (Tier: 1) }\n+30(26-30)% to Fire Resistance\n--------\nNote: ~price 10 divine")!,"priced wand"),
+    (rareGear,"rare ring"),(tablet,"tablet"),(advancedTablet,"advanced tablet"),(weapon,"weapon"),(catalystRing,"catalyst ring"),(magic,"magic ring"),
+    (Request.Parse("Item Class: Sceptres\nRarity: Rare\nX\nRattling Sceptre\n--------\nSpirit: 100\n--------\nItem Level: 80\n--------\nGrants Skill: Level 18 Skeletal Warrior Minion\n--------\n+30% to Fire Resistance")!,"sceptre"),
+    (Request.Parse("Item Class: Life Flasks\nRarity: Magic\nSapping Gargantuan Life Flask of the Ample\n--------\nRecovers 920 Life over 3 Seconds\nConsumes 10 of 75 Charges on use\nCurrently has 75 Charges\n--------\nItem Level: 80\n--------\nRight click to drink. Can only hold charges while in belt.")!,"flask")})
+{
+    var missed=Prepare(clean).Skipped;
+    Expect(missed.Count==0,$"false incomplete warning on {name}: "+string.Join(" ; ",missed));
+}
+
+// 5. Only the wearer's own resistance and attributes count toward totals.
+foreach(var (holder,total) in new[] {("Minions have",61),("Allies in your Presence have",61),("Enemies in your Storms have",61)})
+{
+    var sceptre=Request.Parse($"Item Class: Sceptres\nRarity: Rare\nX\nRattling Sceptre\n--------\n{holder} +20% to all Elemental Resistances\n+30% to Fire Resistance\n+31% to Cold Resistance")!;
+    var sum=Trade.Match(sceptre).SingleOrDefault(x=>x.Id=="pseudo.pseudo_total_elemental_resistance");
+    Expect(sum?.Roll==total,$"'{holder}' resistance counted: {sum?.Roll}");
+}
+Expect(!Trade.Match(Request.Parse("Rarity: Rare\nX\nRattling Sceptre\n--------\nAllies in your Presence have +15% to all Elemental Resistances\n+30% to Fire Resistance")!).Any(x=>x.IsPseudo),"one own resistance must not create a total");
+
+Expect(!Trade.Match(Request.Parse("Rarity: Rare\nX\nRuby Ring\n--------\n+20% to Fire Resistance while on Low Life\n+31% to Cold Resistance")!).Any(x=>x.IsPseudo),"conditional resistance must not count");
+var ownTotals=Trade.Match(Request.Parse("Rarity: Rare\nX\nRuby Ring\n--------\n+26% to Fire Resistance (implicit)\n+10% to all Elemental Resistances\n+12% to Fire and Cold Resistances\n+18 to Strength and Dexterity\n+5 to all Attributes\n+100 to maximum Life")!).Where(x=>x.IsPseudo).ToDictionary(x=>x.Id,x=>x.Roll);
+Expect(ownTotals.GetValueOrDefault("pseudo.pseudo_total_elemental_resistance")==80 && ownTotals.GetValueOrDefault("pseudo.pseudo_total_attributes")==51 && ownTotals.GetValueOrDefault("pseudo.pseudo_total_life")==146,"own totals: "+string.Join(", ",ownTotals));
+
+foreach(var (foreign,own,id) in new[] {
+    ("Small Passive Skills in Radius also grant +5 to maximum Life","+20 to Strength","pseudo.pseudo_total_life"),
+    ("+5 to maximum Life per Charm","+20 to Strength","pseudo.pseudo_total_life"),
+    ("Minions have +5 to Strength","+50 to maximum Life","pseudo.pseudo_total_life"),
+    ("Minions have +5 to all Attributes","+20 to Strength","pseudo.pseudo_total_attributes"),
+    ("Minions have +5 to Dexterity","+20 to Strength","pseudo.pseudo_total_attributes")})
+{
+    var lines=new List<ModFilter> {new("explicit.a",foreign,5),new("explicit.b",own,20)};
+    Trade.AddPseudoTotals(lines);
+    Expect(!lines.Any(x=>x.Id==id),$"'{foreign}' counted toward {id}");
+}
+
+// 6. Skill levels are not rounded down.
+var amulet=Request.Parse("Item Class: Amulets\nRarity: Rare\nX\nStellar Amulet\n--------\n+3 to Level of all Melee Skills")!;
+foreach(var preset in new[]{SearchPreset.Quick,SearchPreset.Broad})
+    Expect(Prepare(amulet,preset).Mods.Single().Minimum==3,$"skill level relaxed in {preset}");
+
+// 3. A dropped filter is always reported, whatever the sample size.
+var realClient=Pricing.Client;
+try
+{
+    foreach(var (count,rejections) in new[]{(2,1),(4,1),(6,1),(6,2),(6,0)})
+    {
+        Pricing.Client=new HttpClient(new FakeTrade(count,rejections));
+        var reply=await Pricing.Lookup("Test",complexSceptre,null,CancellationToken.None);
+        Expect(reply.ComparableCount==count && reply.FilterNote.Contains("Corrupted")==(rejections>0) &&
+            reply.FilterNote.Contains("Rarity")==(rejections>1) && !reply.Detail.Contains("omitted"),
+            $"filter note with {count} offers and {rejections} rejections: '{reply.FilterNote}'");
+    }
+}
+finally {Pricing.Client=realClient;}
+
+if(regressions.Count>0)throw new Exception("V1.6.4 regressions:\n - "+string.Join("\n - ",regressions));
+Console.WriteLine("V1.6.4 PASS");
+
+// Rejects the first searches as too complex, then lists priced offers. Wide limits keep pacing out of the test.
+sealed class FakeTrade(int offers,int rejections) : HttpMessageHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancel)
+    {
+        // Accepts the retry only if the filter it was meant to drop is really gone.
+        string sent=request.Content==null?"":await request.Content.ReadAsStringAsync(cancel);
+        bool rejected=request.Method==HttpMethod.Post &&
+            (rejections>0 && sent.Contains("\"corrupted\"") || rejections>1 && sent.Contains("\"rarity\""));
+        string body=rejected?"{\"error\":{\"code\":2,\"message\":\"Query is too complex\"}}"
+            :request.Method==HttpMethod.Post
+                ?"{\"id\":\"q\",\"total\":"+offers+",\"result\":["+string.Join(",",Enumerable.Range(1,offers).Select(i=>$"\"r{i}\""))+"]}"
+                :"{\"result\":["+string.Join(",",Enumerable.Range(1,offers).Select(i=>
+                    "{\"listing\":{\"price\":{\"amount\":"+i+",\"currency\":\"divine\"},\"account\":{\"name\":\"s"+i+"\"}}}"))+"]}";
+        var response=new HttpResponseMessage(rejected?System.Net.HttpStatusCode.BadRequest:System.Net.HttpStatusCode.OK) {Content=new StringContent(body)};
+        response.Headers.Add("X-Rate-Limit-Rules","Ip");
+        response.Headers.Add("X-Rate-Limit-Ip","1000:10:60");
+        response.Headers.Add("X-Rate-Limit-Ip-State","1:10:0");
+        return response;
+    }
+}

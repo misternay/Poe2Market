@@ -23,13 +23,16 @@ public record PriceResult(string Link,string Suggestion,string Detail,string[] E
     public int ComparableCount { get; init; }
     public int TotalMatches { get; init; }
     public Offer[] Offers { get; init; } = Array.Empty<Offer>();
+    // Set when a requested filter was dropped, so the result is broader than what was asked for.
+    public string FilterNote { get; init; } = "";
 }
 public record PriceComparison(PriceResult Matched, PriceResult? Reference=null, string? ReferenceLabel=null, string? ReferenceWarning=null);
 
 public static class Pricing
 {
     private const string Site="https://www.pathofexile.com";
-    private static readonly HttpClient Client=new() {Timeout=TimeSpan.FromSeconds(12)};
+    // Replaceable so offline tests can supply responses.
+    internal static HttpClient Client { get; set; }=new() {Timeout=TimeSpan.FromSeconds(12)};
     private static readonly TradeRateLimiter SearchLimiter=new((5,10),(15,60),(30,300),(600,21600));
     private static readonly TradeRateLimiter FetchLimiter=new((12,6),(20,10),(60,60));
     static Pricing() => Client.DefaultRequestHeaders.UserAgent.ParseAdd("Poe2Market/1.6");
@@ -184,18 +187,24 @@ public static class Pricing
     public static async Task<PriceResult> Lookup(string league,string payload,Market? rates,CancellationToken cancel)
     {
         var encoded=Uri.EscapeDataString(league.Trim());
-        string simplifiedNote="";
-        JsonDocument search;
-        try
+        var notes=new List<string>();
+        JsonDocument? found=null;
+        while(found==null)
         {
-            search=await Send("search/poe2/"+encoded,payload,SearchLimiter,cancel).ConfigureAwait(false);
+            try
+            {
+                found=await Send("search/poe2/"+encoded,payload,SearchLimiter,cancel).ConfigureAwait(false);
+            }
+            catch(TradeApiException ex) when (ex.StatusCode==400 && ex.ErrorCode==2)
+            {
+                // Each pass removes one filter, so this ends once nothing is left to drop.
+                string? simpler=Trade.SimplifyComplexPayload(payload,out string note);
+                if(simpler==null)throw;
+                payload=simpler;
+                notes.Add(note);
+            }
         }
-        catch(TradeApiException ex) when (ex.StatusCode==400 && ex.ErrorCode==2)
-        {
-            string? simpler=Trade.SimplifyComplexPayload(payload,out simplifiedNote);
-            if(simpler==null || simpler==payload)throw;
-            search=await Send("search/poe2/"+encoded,simpler,SearchLimiter,cancel).ConfigureAwait(false);
-        }
+        JsonDocument search=found;
         using(search)
         {
             var id=Uri.EscapeDataString(search.RootElement.GetProperty("id").GetString()!);
@@ -241,9 +250,7 @@ public static class Pricing
                 }
             }
             var est=Estimate(link,offers,rates?.League==league?rates:null,totalMatches);
-            if(simplifiedNote.Length>0)
-                est=est with { Detail=est.Detail+"   |   "+simplifiedNote };
-            return est;
+            return est with { FilterNote=string.Join("\n",notes) };
         }
     }
 }
