@@ -4,51 +4,74 @@ Hover an item in Path of Exile 2 and press **Ctrl+C**. See the asking price for 
 
 [**Download for Windows x64**](https://github.com/misternay/Poe2Market/releases/latest) · [ภาษาไทย](README.th.md) · [Changelog](CHANGELOG.md)
 
-![Example showing four Headhunter rolls and a median of 292.5 Divine across ten listings](docs/example.png)
+![Two price cards. Left: Headhunter in Exact mode, low ask median 297 divine. Right: a Rare Ruby Ring in Quick mode, low ask median 1.5 exalted.](docs/example.png)
 
-*Example from a test search in Conquerors of Wraeclast. Prices change as listings change.*
+*A Unique in Exact mode and a Rare ring in Quick mode.*
 
-## Install with GameHelper 3.1.0 or later
+![Two price cards. Left: a Spark gem searched at Level 20+, low ask median 2 chaos. Right: a stack of 8 Divine Orbs with the poe.ninja price and 7-day trend.](docs/example-gem-currency.png)
 
-Before the first upgrade, close GameHelper and copy settings.json from the plugin folder into config/ if no copy exists there. Alternatively, extract this ZIP over the old folder and enable the plugin once to migrate automatically. Future DLL updates preserve config/.
+*A gem searched at its own level, and a currency stack with its poe.ninja trend.*
 
-Open **Settings → Plugins → Add from GitHub** and paste https://github.com/misternay/Poe2Market . Choose **Use DLL**, confirm and enable the plugin. For later releases use **Check for updates → Update**.
+The pictures show the v1.6.4 overlay drawn outside the game with sample items and prices from Conquerors of Wraeclast on 1 January 2027. Seller names are replaced.
+
+## Install
+
+You need GameHelper 3.1.0 or later.
+
+1. Open **Settings → Plugins → Add from GitHub** and paste `https://github.com/misternay/Poe2Market`.
+2. Choose **Use DLL**, confirm and enable **Poe2Market**.
+3. For later releases, use **Check for updates → Update**. Your settings are kept.
+
+To install by hand, extract the ZIP from the [latest release](https://github.com/misternay/Poe2Market/releases/latest) into `GameHelper/Plugins`, then select **Reload all plugins** and enable the plugin.
 
 ## First price check
 
-1. Download **Poe2Market-v1.6.4.zip** from the release assets and extract it into `GameHelper/Plugins`.
-2. Select **Reload all plugins**, enable **Poe2Market** and check your league. League and currency rates are filled automatically via LootValue or poe.ninja.
-3. Hover any item (equipment, Tablet, Unique, Currency or Gem — English, Thai, PT-BR, RU, ES, KO, DE, FR or JA) and press **Ctrl+C**. Hover the floating HUD to pin and adjust modifiers, or click outside / press **Esc** to dismiss.
+1. Check that the league shown in the plugin matches your character. League and currency rates are filled in from LootValue or poe.ninja.
+2. Hover an item and press **Ctrl+C**. Equipment, Tablets, Uniques, gems and currency work in English, Thai, Portuguese (BR), Russian, Spanish, Korean, German, French and Japanese.
+3. Move the mouse over the card to pin it. Click outside or press **Esc** to close it.
 
-> To try a sample first, open Poe2Market and click **Try example item**. This searches for a Ruby Ring with Life and Strength.
+Press **Ctrl+Alt+C** instead to also see the tier and roll percentage of each modifier. To try the plugin without an item, click **Try example item** in its settings.
 
-## What is my item worth?
+## Read the price
 
-| Result | How to read it |
+| On the card | Meaning |
 | --- | --- |
-| **Low ask median** | Median of up to ten low asking prices. At least three comparable offers are required. |
-| **Only ask / Asks** | One or two comparable offers. Check the individual listings before pricing. |
-| **Nearby rolls** | A separate Unique comparison using 90% of eligible numerical thresholds. |
-| **All mods present, one roll relaxed** | Each selected mod must appear. One eligible roll may fall below the nearby threshold. |
+| **Low ask median** | Median of 3 to 10 low asking prices. |
+| **Only ask / Asks** | Only one or two comparable offers. Check the listings before pricing. |
+| **No priced matches** | Nothing comparable is listed. Try **Broad -15%** or turn off some modifiers. |
+| **Reference: Nearby rolls** | Shown in Exact mode. Lowers the minimum of most rolls to 90%. |
+| **Reference: All mods present, one roll relaxed** | Every selected modifier is present, but one roll may be lower. |
+| **poe.ninja** | Market price and 7-day trend. Currency shows this first. Click **Search live Trade** for listings. |
+| **Incomplete comparison** | Some modifiers could not be compared. Hover the line to see which. |
 
-For the belt above, **29% Stun Threshold** is an implicit. Open **Trade filters** to check that Life, Strength and Dexterity are also selected. Use **Apply filters and check price** and **Copy Trade link** to inspect the listings. Unique comparisons preserve corruption status and selected charm capacity.
+These are asking prices, not completed sales.
 
 ## Adjust the search
 
-- **Price hotkey** lets you choose a letter, number or F1–F12 with modifiers. Release the shortcut to send Ctrl+C.
-- **Listing type** defaults to Instant Buyout. It applies to both results and links.
-- **Max** caps damage taken from blocked hits on Svalinn. Zero requires a perfect roll. **Exact** keeps the selected skill level. Review **Incomplete comparison** in Trade filters for unsupported or unrecognized modifiers and repeated Legacies.
-- **Quick / Exact 100% / Broad -15% / Base** switches between fast similar matching (with `[SUM]` pseudo-totals and Q20 DPS), exact 100% matching (all mods, full rolls, Corrupted and Sockets), relaxed -15% rolls, and crafting **Base** searches directly on the overlay. Tablets and Uniques start in **Exact 100%** automatically.
-- **Listings hover & filters** let you hover any listing row to inspect its full modifiers, filter by currency and listing age (`1d / 3d / 1w / 2w`), and open the search on the official Trade site.
-- **Min** defaults to 100% for Uniques and Tablets (including Tablet **uses remaining**), and 85% for Rare and Magic rolls in Quick mode. Damage ranges compare by their average. Skill levels and gem levels stay at 100%. Catalyst-boosted `Ctrl+Alt+C` rolls are scaled automatically to match Trade. Enable **Start Rare/Magic gear at Exact (100%)** in settings to always start at 100%. Set Min to zero to require the mod at any value.
-- **Icons & Custom Hotkey** can be toggled in settings (`Show item icons`, `Restore clipboard after custom hotkey`). Custom hotkeys send `Ctrl+Alt+C` so Tier and Roll% badges appear automatically.
+| Mode | What it searches |
+| --- | --- |
+| **Quick** | The main stats at about 85% of your rolls. **SUM** lines combine your own resistances, attributes or Life. |
+| **Exact 100%** | All comparable modifiers at full rolls, the same corruption state and at least as many sockets. Socketed runes are left out. Uniques and Tablets start here. |
+| **Broad -15%** | The modifiers you have selected, at 85% of your rolls. |
+| **Base** | The crafting base without modifiers, with the same corruption state, at least as many sockets and, from item level 75, at least your item level. |
+
+- **Modifiers:** click a line to turn it on or off, or edit the number on the right. Then click **Search**. Zero accepts any value.
+- **Skill and gem levels** are never rounded down in Quick or Broad.
+- **Damage such as "Adds 10 to 20"** is compared by its average, as Trade does.
+- **Unidentified Uniques:** if several are possible, pick one from the list to price it by name.
+- **Listings:** hover a row to see that item's modifiers. Filter by sale type, currency or age. **Trade** opens the search in your browser and **Copy** copies the link.
+- **Dropped filters:** if Trade rejects a search as too complex, the card says which filter was left out.
+
+Settings let you change the hotkey, start Rare and Magic gear at Exact, hide item icons and choose the default listing type. The default is Instant Buyout. A custom hotkey copies with Ctrl+Alt+C and can restore your clipboard afterwards.
 
 <details>
 <summary>Troubleshooting and data use</summary>
 
-If the overlay stays hidden, check **Quick price overlay** and try **Price clipboard item** after copying equipment. For empty results, verify the league and base type, then inspect the selected mods. If Trade limits requests, wait for the displayed interval.
+- **Nothing appears after Ctrl+C:** check that **Floating price check overlay** is on. If Radar or health bars are missing too, press **F9**, the default GameHelper key that hides and shows all plugins. You can also click **Price clipboard item** in the plugin settings.
+- **No results:** check the league and base type, then the selected modifiers.
+- **Wait 5s:** Trade limits how often you can search. Wait for the countdown.
 
-Searches send league, item type, rarity, Unique name when applicable and selected filters to PoE2 Trade. Local `status.json` includes search details. Share the release ZIP to keep personal settings and diagnostics private.
+Searches send the league, item type, rarity, Unique name and selected filters to PoE2 Trade. Prices and trends come from poe.ninja. Item icons are downloaded from the PoE and poe.ninja image servers. The local `status.json` file records your last search, so share the release ZIP and not your own plugin folder.
 
 </details>
 
